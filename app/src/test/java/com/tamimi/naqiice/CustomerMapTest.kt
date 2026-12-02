@@ -83,5 +83,17 @@ class CustomerMapTest {
         val result = customerPins(areaCustomers, emptyList(), region = "r2", variant = "v1", bought = bought)
         assertEquals(listOf("r2a"), result.pins.map { it.id })
     }
+
+    @Test fun debtAndOverCeilingFlags() {
+        val debts = mapOf("a" to 5_000.0, "b" to 150_000.0)
+        val result = customerPins(customers, emptyList(), debtOf = { debts[it] ?: 0.0 }, ceilingOf = { 100_000.0 })
+        val a = result.pins.single { it.id == "a" }
+        val b = result.pins.single { it.id == "b" }
+        assertEquals(5_000.0, a.debt, 0.0)
+        assertFalse(a.overLimit)
+        assertTrue(b.overLimit)
+        assertEquals(2, result.inDebt)
+        assertEquals(1, result.overLimit)
+    }
 }
 

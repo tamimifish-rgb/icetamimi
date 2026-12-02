@@ -77,8 +77,11 @@ import org.osmdroid.views.overlay.infowindow.InfoWindow
 import java.io.File
 import kotlin.math.floor
 
-/** How a stop is drawn: an invoice on a route, or a customer not yet / already invoiced. */
-enum class StopStyle { Sale, Customer, Visited }
+/**
+ * How a stop is drawn: an invoice on a route, a customer not yet / already invoiced, a customer
+ * who owes money (red), or one whose debt is over his ceiling (red with "!").
+ */
+enum class StopStyle { Sale, Customer, Visited, Debt, OverLimit }
 
 data class MapStop(val lat: Double, val lng: Double, val label: String, val style: StopStyle = StopStyle.Sale, val customerId: String? = null)
 
@@ -87,6 +90,8 @@ private val ROUTE = Color(0xFF007BB2).toArgb()
 private val STOP = Ice.success.toArgb()
 /** A customer not yet invoiced in this campaign: the muted text colour. */
 private val CUSTOMER = Ice.mutedText.toArgb()
+/** A customer who owes money: the app's destructive red. */
+private val DEBT = Ice.destructive.toArgb()
 /** The phone's own position. */
 private val ME = Color(0xFF2563EB).toArgb()
 
@@ -118,6 +123,34 @@ private fun dot(radius: Float, color: Int, opacity: Float, density: Float): Draw
     setStroke((3 * density).toInt().coerceAtLeast(1), color)
     val size = ((radius * 2 + 3) * density).toInt()
     setSize(size, size)
+}
+
+/** A solid red dot with a white "!" for a customer over his debt ceiling. */
+private class AlertDot(fillColor: Int, density: Float) : Drawable() {
+    private val size = (22 * density).toInt()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = AndroidColor.WHITE; style = Paint.Style.STROKE; strokeWidth = 2 * density }
+    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = AndroidColor.WHITE
+        textAlign = Paint.Align.CENTER
+        textSize = 15 * density
+        isFakeBoldText = true
+    }
+    override fun getIntrinsicWidth() = size
+    override fun getIntrinsicHeight() = size
+    override fun draw(canvas: android.graphics.Canvas) {
+        val b = bounds
+        val cx = b.exactCenterX()
+        val cy = b.exactCenterY()
+        val r = minOf(b.width(), b.height()) / 2f - ring.strokeWidth
+        canvas.drawCircle(cx, cy, r, fill)
+        canvas.drawCircle(cx, cy, r, ring)
+        canvas.drawText("!", cx, cy - (mark.descent() + mark.ascent()) / 2, mark)
+    }
+    override fun setAlpha(alpha: Int) { fill.alpha = alpha }
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { fill.colorFilter = colorFilter }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }
 
 /**
@@ -230,6 +263,8 @@ fun TripMap(
         val sale = dot(7f, STOP, 0.9f, density)
         val customer = dot(8f, CUSTOMER, 0.75f, density)
         val visited = dot(8f, STOP, 0.9f, density)
+        val debt = dot(8f, DEBT, 0.9f, density)
+        val overLimit = AlertDot(DEBT, density)
         fun marker(at: GeoPoint, icon: Drawable, label: String, stop: MapStop? = null) = map.overlays.add(Marker(map).apply {
             position = at
             this.icon = icon
@@ -247,7 +282,7 @@ fun TripMap(
             val label = (if (isFirst) "بداية المسار · " else "") + (if (isLast) if (open) "آخر موقع للشاحنة · " else "نهاية المسار · " else "") + adenTime(p.recordedAt)
             marker(coords[i], if (isLast) last else if (isFirst) first else small, label)
         }
-        sales.forEach { marker(GeoPoint(it.lat, it.lng), when (it.style) { StopStyle.Sale -> sale; StopStyle.Customer -> customer; StopStyle.Visited -> visited }, it.label, it) }
+        sales.forEach { marker(GeoPoint(it.lat, it.lng), when (it.style) { StopStyle.Sale -> sale; StopStyle.Customer -> customer; StopStyle.Visited -> visited; StopStyle.Debt -> debt; StopStyle.OverLimit -> overLimit }, it.label, it) }
         myPosition?.let { placeMe(it) }
         // With nothing else to show, the view centres on the phone.
         val all = (coords + sales.map { GeoPoint(it.lat, it.lng) }).ifEmpty { listOfNotNull(myPosition?.let { GeoPoint(it.lat, it.lng) }) }

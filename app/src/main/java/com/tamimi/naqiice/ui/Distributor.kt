@@ -323,6 +323,7 @@ fun CustomerPicker(onPick: (String) -> Unit) {
     var region by remember { mutableStateOf("all") }
     var requested by remember { mutableStateOf(1) }
     val filtered = remember(snap.customers, query, region) { filterCustomers(snap.customers, { it.toContact() }, query, region) }
+    val debtRules = rememberDebtRules()
     val page = customerPage(filtered, requested)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // p.mb-2: an 8px gap below the caption instead of the column's 12px
@@ -346,7 +347,10 @@ fun CustomerPicker(onPick: (String) -> Unit) {
                         Text(c.str("name") ?: "", style = T.sm.medium)
                         Text("${snap.regionName(c.str("region_id"))} · ${c.str("phone") ?: "الهاتف غير متوفر"}", style = T.xs.muted)
                     }
-                    if (balance > 0) Text(formatMoney(balance), style = T.sm.bold.color(Ice.destructive))
+                    if (balance > 0) Column(horizontalAlignment = Alignment.End) {
+                        Text(formatMoney(balance), style = T.sm.bold.color(Ice.destructive))
+                        if (balance > debtRules(id).ceiling) Text("! تجاوز السقف", style = T.xs.bold.color(Ice.destructive))
+                    }
                 }
             }
             if (filtered.isEmpty()) Text("لا يوجد عملاء مطابقون", Modifier.fillMaxWidth().padding(16.dp), style = T.sm.muted, textAlign = TextAlign.Center)

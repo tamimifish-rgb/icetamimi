@@ -1,0 +1,19 @@
+{
+ "tables": {
+  "customers": [
+   {"id": "d1", "name": "بقالة الدين", "phone": null, "region_id": "r1", "location_notes": "", "lat": 14.531, "lng": 49.121, "credit_limit": 0, "truck_id": "t1", "active": true},
+   {"id": "d2", "name": "كافتيريا القالب", "phone": null, "region_id": "r2", "location_notes": "", "lat": 14.535, "lng": 49.125, "credit_limit": 0, "truck_id": "t1", "active": true},
+   {"id": "d3", "name": "مطعم السلام", "phone": null, "region_id": "r2", "location_notes": "", "lat": 14.538, "lng": 49.128, "credit_limit": 0, "truck_id": "t1", "active": true}
+  ]
+ },
+ "snapshot": {
+  "balances": [
+   {"customer_id": "d1", "balance": 150000, "month_sales": 0, "total_sales": 150000},
+   {"customer_id": "d2", "balance": 25000, "month_sales": 0, "total_sales": 25000}
+  ]
+ },
+ "rpc": {
+  "pureice_map_extras_support": 1,
+  "pureice_customer_products": [{"customer_id": "d2", "variant_id": "v2"}, {"customer_id": "d1", "variant_id": "v1"}]
+ }
+}

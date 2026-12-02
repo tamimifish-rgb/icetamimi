@@ -9,6 +9,10 @@ import com.tamimi.naqiice.core.adenDay
 import com.tamimi.naqiice.core.customerPage
 import com.tamimi.naqiice.core.depositTotals
 import com.tamimi.naqiice.core.exceedsCreditLimit
+import com.tamimi.naqiice.core.boughtBlockIce
+import com.tamimi.naqiice.core.isBlockIce
+import com.tamimi.naqiice.core.overDebtCeiling
+import com.tamimi.naqiice.core.debtCeiling
 import com.tamimi.naqiice.core.expectedCash
 import com.tamimi.naqiice.core.filterCustomers
 import com.tamimi.naqiice.core.isoNow
@@ -30,6 +34,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 
 class CalcTest {
@@ -47,6 +52,40 @@ class CalcTest {
     @Test fun customerPriceWinsOverDefault() {
         assertEquals(450.0, priceFor("a", 500.0, mapOf("a" to 450.0)), 0.0)
         assertEquals(500.0, priceFor("b", 500.0, mapOf("a" to 450.0)), 0.0)
+    }
+
+    @Test fun debtCeilingRules() {
+        assertEquals(100_000.0, debtCeiling(0.0, boughtBlockIce = false), 0.0)
+        assertEquals(30_000.0, debtCeiling(0.0, boughtBlockIce = true), 0.0)
+        assertEquals(5_000.0, debtCeiling(5_000.0, boughtBlockIce = true), 0.0) // a customer's own limit wins
+        // Debt after the invoice: a cash sale is blocked once the debt is already over the ceiling.
+        assertTrue(overDebtCeiling(100_000.0, 100_001.0, 0.0))
+        assertFalse(overDebtCeiling(100_000.0, 100_000.0, 0.0)) // exactly at the ceiling is allowed
+        assertTrue(overDebtCeiling(30_000.0, 25_000.0, 10_000.0))
+        assertFalse(overDebtCeiling(30_000.0, 25_000.0, 5_000.0))
+    }
+
+    @Test fun blockIceBuyers() {
+        val block = kotlinx.serialization.json.buildJsonObject {
+            put("id", JsonPrimitive("v2")); put("name", JsonPrimitive("قالب ثلج"))
+            put("products", kotlinx.serialization.json.buildJsonObject { put("name", JsonPrimitive("ثلج قوالب")) })
+        }
+        val crushed = kotlinx.serialization.json.buildJsonObject {
+            put("id", JsonPrimitive("v1")); put("name", JsonPrimitive("مجروش أبو ١٠"))
+            put("products", kotlinx.serialization.json.buildJsonObject { put("name", JsonPrimitive("ثلج مجروش")) })
+        }
+        assertTrue(isBlockIce(block))
+        assertFalse(isBlockIce(crushed))
+        val ids = setOf("v2")
+        // From the last year's history, or from this campaign's invoices (server sale_items or waiting items).
+        assertTrue(boughtBlockIce("a", mapOf("a" to setOf("v1", "v2")), emptyList(), ids))
+        assertFalse(boughtBlockIce("a", mapOf("a" to setOf("v1")), emptyList(), ids))
+        val sale = kotlinx.serialization.json.buildJsonObject {
+            put("customer_id", JsonPrimitive("b"))
+            put("items", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.buildJsonObject { put("variant_id", JsonPrimitive("v2")) }) })
+        }
+        assertTrue(boughtBlockIce("b", emptyMap(), listOf(sale), ids))
+        assertFalse(boughtBlockIce("c", emptyMap(), listOf(sale), ids))
     }
 
     @Test fun zeroCreditLimitMeansNoCap() {

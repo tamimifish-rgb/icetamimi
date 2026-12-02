@@ -1,10 +1,13 @@
 package com.tamimi.naqiice.core
 
-/** One customer on the distributor's map. */
-data class CustomerPin(val id: String, val name: String, val lat: Double, val lng: Double, val visited: Boolean)
+/** One customer on the distributor's map, with his debt and whether it is over his ceiling. */
+data class CustomerPin(
+    val id: String, val name: String, val lat: Double, val lng: Double, val visited: Boolean,
+    val debt: Double = 0.0, val overLimit: Boolean = false, val ceiling: Double = 0.0,
+)
 
-/** The map's pins, how many customers have no saved location, and how many pins were visited. */
-data class CustomerPins(val pins: List<CustomerPin>, val unplaced: Int, val visited: Int)
+/** The map's pins, how many customers have no saved location, and how many pins were visited, owe money, or owe more than their ceiling. */
+data class CustomerPins(val pins: List<CustomerPin>, val unplaced: Int, val visited: Int, val inDebt: Int = 0, val overLimit: Int = 0)
 
 /**
  * Pins for every customer with a saved location. A customer counts as visited when the current
@@ -17,6 +20,7 @@ data class CustomerPins(val pins: List<CustomerPin>, val unplaced: Int, val visi
 fun customerPins(
     customers: List<Row>, campaignSales: List<Row>,
     region: String? = null, variant: String? = null, bought: Map<String, Set<String>> = emptyMap(),
+    debtOf: (String) -> Double = { 0.0 }, ceilingOf: (String) -> Double = { Double.MAX_VALUE },
 ): CustomerPins {
     val invoiced = campaignSales.mapNotNullTo(HashSet()) { it.str("customer_id") }
     // This campaign's products per customer, from server sales (sale_items) and waiting ones (items).
@@ -34,7 +38,9 @@ fun customerPins(
         val lat = c.numOrNull("lat")
         val lng = c.numOrNull("lng")
         if (lat == null || lng == null) { unplaced++; continue }
-        pins.add(CustomerPin(id, c.str("name") ?: "", lat, lng, id in invoiced))
+        val debt = debtOf(id)
+        val ceiling = ceilingOf(id)
+        pins.add(CustomerPin(id, c.str("name") ?: "", lat, lng, id in invoiced, debt, debt > ceiling, ceiling))
     }
-    return CustomerPins(pins, unplaced, pins.count { it.visited })
+    return CustomerPins(pins, unplaced, pins.count { it.visited }, pins.count { it.debt > 0 }, pins.count { it.overLimit })
 }
