@@ -73,8 +73,8 @@ class InvoiceChangeTest {
 
     @Test fun validatesStockCashAndCreditWithoutTheOldInvoice() {
         val lines = listOf(SaleLine("v1", 8.0, 1000.0))
-        fun check(l: List<SaleLine> = lines, cash: Double, creditLimit: Double = 0.0) =
-            validateReplacement(l, cash, { 10.0 }, debt = 4000.0, oldCredit = 4000.0, creditLimit = creditLimit)
+        fun check(l: List<SaleLine> = lines, cash: Double, ceiling: Double = 100_000.0) =
+            validateReplacement(l, cash, { 10.0 }, debt = 4000.0, oldCredit = 4000.0, ceiling = ceiling)
         assertEquals(SaleTotals(8000.0, 2000.0, 6000.0), check(cash = 2000.0))
         throwsWith("صنفاً") { check(emptyList(), 0.0) }
         throwsWith("المخزون") { check(listOf(SaleLine("v1", 11.0, 1000.0)), 0.0) }
@@ -82,14 +82,14 @@ class InvoiceChangeTest {
         throwsWith("النقد") { check(cash = -1.0) }
         throwsWith("النقد") { check(cash = Double.NaN) }
         throwsWith("الكمية") { check(listOf(SaleLine("v1", 0.0, 1000.0)), 0.0) }
-        throwsWith("الائتمان") { check(cash = 0.0, creditLimit = 5000.0) }
-        assertEquals(5000.0, check(cash = 3000.0, creditLimit = 5000.0).creditAmount, 0.0)
+        throwsWith("سقف الدين") { check(cash = 0.0, ceiling = 5000.0) }
+        assertEquals(5000.0, check(cash = 3000.0, ceiling = 5000.0).creditAmount, 0.0)
     }
 
     @Test fun refusesToShrinkBelowWhatWasAlreadyCollected() {
         // 4000 credit given, 3000 collected -> debt 1000; a 1000-all-cash replacement would leave -3000.
-        throwsWith("تحصيل") { validateReplacement(listOf(SaleLine("v1", 1.0, 1000.0)), 1000.0, { 10.0 }, 1000.0, 4000.0, 0.0) }
-        assertEquals(3000.0, validateReplacement(listOf(SaleLine("v1", 3.0, 1000.0)), 0.0, { 10.0 }, 1000.0, 4000.0, 0.0).creditAmount, 0.0)
+        throwsWith("تحصيل") { validateReplacement(listOf(SaleLine("v1", 1.0, 1000.0)), 1000.0, { 10.0 }, 1000.0, 4000.0, 100_000.0) }
+        assertEquals(3000.0, validateReplacement(listOf(SaleLine("v1", 3.0, 1000.0)), 0.0, { 10.0 }, 1000.0, 4000.0, 100_000.0).creditAmount, 0.0)
     }
 
     @Test fun buildsReplacementWithServerCompatibleTotalsAndStableIds() {

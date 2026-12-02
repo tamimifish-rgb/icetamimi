@@ -36,6 +36,37 @@ fun priceFor(variantId: String, defaultPrice: Double, customerPrices: Map<String
 fun exceedsCreditLimit(limit: Double, debt: Double, newCredit: Double): Boolean =
     newCredit > 0 && limit > 0 && debt + newCredit > limit
 
+/** The debt above which no sale is allowed, unless the customer has his own credit limit. */
+const val DEBT_CEILING = 100_000.0
+/** The lower ceiling for customers who have bought block ice (قالب ثلج). */
+const val BLOCK_ICE_DEBT_CEILING = 30_000.0
+
+/** The customer's own credit limit when one is set, else 30,000 for block-ice buyers, else 100,000. */
+fun debtCeiling(customLimit: Double, boughtBlockIce: Boolean): Double =
+    if (customLimit > 0) customLimit else if (boughtBlockIce) BLOCK_ICE_DEBT_CEILING else DEBT_CEILING
+
+/**
+ * No sale, cash or credit, when the debt after it would be above the ceiling: [debt] is the
+ * customer's debt now and [newCredit] what this invoice adds.
+ */
+fun overDebtCeiling(ceiling: Double, debt: Double, newCredit: Double): Boolean = debt + newCredit > ceiling
+
+/** Block ice: a variant named "قالب…" or of a product named "…قوالب". */
+fun isBlockIce(variant: Row): Boolean =
+    (variant.str("name") ?: "").contains("قالب") || (variant.obj("products")?.str("name") ?: "").contains("قوالب")
+
+/**
+ * Whether [customerId] has bought block ice: in the last year's history ([history], customer id →
+ * variant ids) or in this campaign's invoices ([campaignSales], server `sale_items` or waiting `items`).
+ */
+fun boughtBlockIce(customerId: String, history: Map<String, Set<String>>, campaignSales: List<Row>, blockIceIds: Set<String>): Boolean {
+    if (blockIceIds.isEmpty()) return false
+    if (history[customerId].orEmpty().any { it in blockIceIds }) return true
+    return campaignSales.any { sale ->
+        sale.str("customer_id") == customerId && (sale.rows("sale_items") + sale.rows("items")).any { it.str("variant_id") in blockIceIds }
+    }
+}
+
 /** Truck stock = loaded − sold − returned − damaged. */
 fun remainingStock(loaded: Double, sold: Double, returned: Double, damaged: Double): Double =
     loaded - sold - returned - damaged

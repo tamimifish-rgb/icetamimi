@@ -57,12 +57,20 @@ class Fixture(private val base: JsonObject) : Interceptor {
         @Volatile var assistant: String? = null
         /** Missing returns charged, shortages shared with assistants, the map's route and product history. */
         @Volatile var sharedCharges = false
+        /** Customers in debt: d1 over 100,000, d2 a block-ice buyer at 25,000, d3 none. */
+        @Volatile var debtLimits = false
         /** Every write the app sent: "POST /rest/v1/rpc/pureice_box_move {…}". */
         val writes = java.util.concurrent.CopyOnWriteArrayList<String>()
         private fun merge(into: JsonObject, extra: JsonObject): JsonObject {
             val tables = into.obj("tables")!!.toMutableMap()
             extra.obj("tables")?.forEach { (name, rows) -> tables[name] = JsonArray((tables[name].asRows()) + rows.asRows()) }
-            return into.with("tables" to JsonObject(tables), "rpc" to JsonObject((into.obj("rpc") ?: JsonObject(emptyMap())) + (extra.obj("rpc") ?: JsonObject(emptyMap()))))
+            // Snapshot balances are appended like table rows.
+            val snapshot = into.obj("snapshot")?.let { s ->
+                val more = extra.obj("snapshot")?.rows("balances").orEmpty()
+                if (more.isEmpty()) s else s.with("balances" to JsonArray(s.rows("balances") + more))
+            }
+            val merged = into.with("tables" to JsonObject(tables), "rpc" to JsonObject((into.obj("rpc") ?: JsonObject(emptyMap())) + (extra.obj("rpc") ?: JsonObject(emptyMap()))))
+            return if (snapshot == null) merged else merged.with("snapshot" to snapshot)
         }
         /** fixture.json plus every fixture.<area>.json: table rows are appended, rpc results merged. */
         fun load(): JsonObject {
@@ -85,7 +93,8 @@ class Fixture(private val base: JsonObject) : Interceptor {
         withAssistant.with("rpc" to JsonObject(withAssistant.obj("rpc")!! + ("pureice_my_open_trip" to mine)))
     }
     private val withSharedCharges by lazy { merge(base, parseObject(File("src/test/fixtures/shared-charges.json").readText())) }
-    private val data: JsonObject get() = if (sharedCharges) withSharedCharges else if (assistant == "assistant") withAssistant else if (assistant == "main") withMainAndAssistant else if (boxes) withBoxes else if (customerMap) withCustomerMap else if (handover) withHandover else if (staffLedger) withStaffLedger else if (truckCare) withTruckCare else base
+    private val withDebtLimits by lazy { merge(base, parseObject(File("src/test/fixtures/debt-limits.json").readText())) }
+    private val data: JsonObject get() = if (debtLimits) withDebtLimits else if (sharedCharges) withSharedCharges else if (assistant == "assistant") withAssistant else if (assistant == "main") withMainAndAssistant else if (boxes) withBoxes else if (customerMap) withCustomerMap else if (handover) withHandover else if (staffLedger) withStaffLedger else if (truckCare) withTruckCare else base
 
     private fun tables(): Map<String, List<Row>> {
         val owner = data.str("owner")

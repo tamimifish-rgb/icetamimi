@@ -29,7 +29,7 @@ fun validateReason(reason: String): String {
  * so the replacement is judged against the state without the old invoice.
  */
 fun validateReplacement(
-    lines: List<SaleLine>, cash: Double, available: (String) -> Double, debt: Double, oldCredit: Double, creditLimit: Double,
+    lines: List<SaleLine>, cash: Double, available: (String) -> Double, debt: Double, oldCredit: Double, ceiling: Double,
 ): SaleTotals {
     if (lines.isEmpty()) throw IllegalStateException("أضف صنفاً واحداً على الأقل")
     if (lines.any { !it.qty.isFinite() || it.qty <= 0 || !it.unitPrice.isFinite() || it.unitPrice <= 0 }) throw IllegalStateException("الكمية أو السعر غير صحيح")
@@ -38,7 +38,7 @@ fun validateReplacement(
     if (!cash.isFinite() || cash < 0 || cash > total) throw IllegalStateException("النقد يجب أن يكون بين صفر والإجمالي")
     val totals = saleTotals(lines, cash)
     val debtWithoutOld = debt - oldCredit
-    if (exceedsCreditLimit(creditLimit, debtWithoutOld, totals.creditAmount)) throw IllegalStateException("تجاوز حد الائتمان")
+    if (overDebtCeiling(ceiling, debtWithoutOld, totals.creditAmount)) throw IllegalStateException("تجاوز سقف الدين")
     if (debtWithoutOld + totals.creditAmount < 0) throw IllegalStateException("تم تحصيل جزء من دين هذه الفاتورة؛ لا يمكن تخفيضها إلى أقل من المحصّل")
     return totals
 }

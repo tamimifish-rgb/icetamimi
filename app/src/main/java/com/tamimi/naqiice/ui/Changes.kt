@@ -265,6 +265,7 @@ fun InvoiceChangeScreen(id: String, kind: String) {
     val operation = rememberOperation()
     val toast = rememberToast()
     val snap by repo.snapshot.collectAsState()
+    val debtRules = rememberDebtRules()
     val me by repo.me.collectAsState()
     val online by repo.online.collectAsState()
     val supported by repo.changeSupport.collectAsState()
@@ -407,7 +408,7 @@ fun InvoiceChangeScreen(id: String, kind: String) {
                 val request = buildJsonObject {
                     put("id", requestId); put("sale_id", sale.str("id") ?: id); put("kind", if (replace) "replace" else "cancel"); put("reason", why)
                     if (replace) {
-                        validateReplacement(lines, cashNum, ::available, snap.balanceOf(customerId), sale.num("credit_amount"), customer?.num("credit_limit") ?: 0.0)
+                        validateReplacement(lines, cashNum, ::available, snap.balanceOf(customerId), sale.num("credit_amount"), debtRules(customerId).ceiling)
                         var n = 0
                         put("replacement", replacementPayload(replacementId, uniqueInvoiceNumber(truck?.str("code") ?: "X", replacementId), customerId, lines, cashNum) {
                             itemIds.getOrPut(n++) { UUID.randomUUID().toString() }

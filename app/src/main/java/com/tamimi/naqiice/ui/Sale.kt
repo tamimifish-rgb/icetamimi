@@ -54,7 +54,7 @@ import com.tamimi.naqiice.core.bool
 import com.tamimi.naqiice.core.boxMoveRequest
 import com.tamimi.naqiice.core.boxNumber
 import com.tamimi.naqiice.core.depositTotals
-import com.tamimi.naqiice.core.exceedsCreditLimit
+import com.tamimi.naqiice.core.overDebtCeiling
 import com.tamimi.naqiice.core.formatDate
 import com.tamimi.naqiice.core.formatMoney
 import com.tamimi.naqiice.core.formatNum
@@ -100,6 +100,7 @@ fun SaleScreen(initialCustomer: String?) {
     val operation = rememberOperation()
     val toast = rememberToast()
     val location = rememberLocationGate(allowNoFix = true)
+    val debtRules = rememberDebtRules()
     var customerId by remember { mutableStateOf(initialCustomer) }
     var method by remember { mutableStateOf("cash") }
     var deposit by remember { mutableStateOf("") }
@@ -164,8 +165,9 @@ fun SaleScreen(initialCustomer: String?) {
     val cashPaid = if (method == "deposit") (if (cash.isEmpty()) 0.0 else cashNum) else base.cashPaid
     val credit = if (method == "deposit") base.total - depositAmount - cashPaid else base.creditAmount
     val debt = snap.balanceOf(chosen)
-    val limit = customer?.num("credit_limit") ?: 0.0
-    val overLimit = customer != null && exceedsCreditLimit(limit, debt, credit)
+    // No sale, cash or credit, when the customer's debt after it would be above his ceiling.
+    val rule = debtRules(chosen)
+    val overLimit = customer != null && overDebtCeiling(rule.ceiling, debt, maxOf(0.0, credit))
     val truck = snap.truck(trip.str("truck_id") ?: user.truckId)
     fun plain(n: Double) = if (n == Math.rint(n)) n.toLong().toString() else n.toString()
     val boxQty = lines.filter { snap.isBoxVariant(it.variantId) }.sumOf { it.qty }.toInt()
@@ -192,6 +194,10 @@ fun SaleScreen(initialCustomer: String?) {
                 Row {
                     Text("الدين الحالي: ", style = T.sm.muted)
                     Text(formatMoney(debt), style = T.sm.bold.color(if (debt > 0) Ice.destructive else Ice.mutedText))
+                }
+                Row {
+                    Text("سقف الدين: ", style = T.sm.muted)
+                    Text(formatMoney(rule.ceiling) + if (rule.blockIce) " (يشتري قالب ثلج)" else "", style = T.sm.bold)
                 }
             }
         }
@@ -258,7 +264,7 @@ fun SaleScreen(initialCustomer: String?) {
                     Row { Text("آجل: ", style = T.sm); Text(formatMoney(credit), style = T.sm.bold.color(Ice.destructive)) }
                 }
                 if (overLimit) Banner(Ice.destructive.copy(alpha = 0.1f), radius = Radius.lg, padding = 8.dp) {
-                    Text("تجاوز حد الائتمان لهذا العميل (${formatMoney(limit)})", style = T.sm.color(Ice.destructive))
+                    Text("دين العميل بعد هذه الفاتورة ${formatMoney(debt + maxOf(0.0, credit))} يتجاوز السقف ${formatMoney(rule.ceiling)} — البيع ممنوع", style = T.sm.color(Ice.destructive))
                 }
                 BigButton("حفظ الفاتورة", enabled = !operation.busy && !location.blocked && lines.isNotEmpty() && !overLimit && (method != "deposit" || (slip != null && supportsDeposit))) {
                     operation.run { id ->
@@ -268,7 +274,7 @@ fun SaleScreen(initialCustomer: String?) {
                             depositTotals(base.total, depositAmount, cashPaid, slip != null)
                         }
                         if (customer == null || customer.bool("active") == false || snap.tripId == null) throw Notice("العميل غير متاح أو لا توجد حملة مفتوحة")
-                        if (overLimit) throw Notice("تجاوز حد الائتمان")
+                        if (overLimit) throw Notice("دين العميل يتجاوز السقف ${formatMoney(rule.ceiling)}؛ البيع ممنوع")
                         if (cash.isNotEmpty() && (!cashNum.isFinite() || cashNum < 0 || cashNum > base.total)) throw Notice("النقد يجب أن يكون بين صفر والإجمالي")
                         if (lines.any { !it.qty.isFinite() || it.qty <= 0 || !it.unitPrice.isFinite() || it.unitPrice <= 0 || it.qty > snap.stockOf(it.variantId) }) {
                             throw Notice("الكمية أو السعر غير صحيح أو المخزون غير كاف")
