@@ -1,0 +1,28 @@
+{
+ "tables": {
+  "pureice_expense_changes": [
+   {"id": "ch1", "expense_id": "x3", "trip_id": "33333333-3333-3333-3333-333333333333", "kind": "cancel", "reason": "سُجل مرتين",
+    "replacement": null, "snapshot": {"id": "x3", "category": "وجبات", "amount": 1500, "notes": "فطور"},
+    "status": "pending", "requested_by": "11111111-1111-1111-1111-111111111111", "created_at": "2026-11-14T08:30:00.000Z"},
+   {"id": "ch2", "expense_id": "x2", "trip_id": "33333333-3333-3333-3333-333333333333", "kind": "edit", "reason": "العداد خطأ",
+    "replacement": {"category": "وقود", "amount": 10000, "notes": null, "odometer": 15500}, "snapshot": {"id": "x2", "category": "وقود", "amount": 10000, "odometer": 15000},
+    "status": "rejected", "requested_by": "11111111-1111-1111-1111-111111111111", "created_at": "2026-11-14T08:00:00.000Z",
+    "reviewed_by": "11111111-1111-1111-1111-111111111111", "reviewed_at": "2026-11-14T08:10:00.000Z", "review_note": "القراءة صحيحة"}
+  ]
+ },
+ "snapshot": {
+  "expenses": [
+   {"id": "x1", "trip_id": "33333333-3333-3333-3333-333333333333", "truck_id": "t1", "category": "وجبات", "amount": 2000, "notes": "غداء",
+    "odometer": null, "odometer_photo_path": null, "created_by": "11111111-1111-1111-1111-111111111111", "created_at": "2026-11-14T08:00:00+00:00"},
+   {"id": "x2", "trip_id": "33333333-3333-3333-3333-333333333333", "truck_id": "t1", "category": "وقود", "amount": 10000, "notes": null,
+    "odometer": 15000, "odometer_photo_path": "11111111-1111-1111-1111-111111111111/odo-x2.jpg", "created_by": "11111111-1111-1111-1111-111111111111", "created_at": "2026-11-14T08:05:00+00:00"},
+   {"id": "x3", "trip_id": "33333333-3333-3333-3333-333333333333", "truck_id": "t1", "category": "وجبات", "amount": 1500, "notes": "فطور",
+    "odometer": null, "odometer_photo_path": null, "created_by": "11111111-1111-1111-1111-111111111111", "created_at": "2026-11-14T06:30:00+00:00"}
+  ]
+ },
+ "rpc": {
+  "pureice_expense_change_support": 1,
+  "pureice_request_expense_change": {},
+  "pureice_review_expense_change": {}
+ }
+}
