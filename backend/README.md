@@ -13,6 +13,7 @@ The app talks to the live "Tamimi Ice" Supabase project. Its base schema lives w
 | `95-trip-assistants.sql` | Assistant distributors on a campaign (`pureice_trip_assistants`, `pureice_set_trip_assistant`, `pureice_my_open_trip`); **changes eight existing functions** (main distributor → main or assistant) and adds a deposits read policy for campaign members. Undo: `95-trip-assistants-rollback.sql` | `pureice_trip_assistant_support()` |
 | `96-shared-charges-and-map.sql` | Charged shortages split equally with assistants; missing returns settled and charged before approval (`pureice_missing_stock`, `pureice_settle_missing_stock`); the campaign's route and customers' products for the map. **Changes `pureice_decide_shortage` and the ledger constraints.** Undo: `96-shared-charges-and-map-rollback.sql` | `pureice_missing_stock_support()`, `pureice_map_extras_support()` |
 | `97-late-closing-handover.sql` | A first closing handover that reaches the server after the closing was approved is recorded (it was refused for good); changing one after approval is still refused. **Changes one condition in `pureice_save_closing_handover`.** Undo: `97-late-closing-handover-rollback.sql` | (uses 92's) |
+| `98-expense-changes.sql` | Change requests for expenses: the distributor asks to edit (type, amount, notes, odometer) or cancel a saved expense while the campaign is open and its closing not sent; a supervisor or manager approves or rejects (`pureice_expense_changes`, `pureice_request_expense_change`, `pureice_review_expense_change`). A waiting request blocks sending the closing. **Changes `finance_guard_field`** so only an approved request can update or delete an expense. Undo: `98-expense-changes-rollback.sql` | `pureice_expense_change_support()` |
 
 Rules these files follow:
 
@@ -205,3 +206,33 @@ Checked on the live project after applying:
 
 The security advisor is unchanged.
 
+## 98-expense-changes.sql
+
+Applied to the live project on 2026-12-03 as migration `pureice_expense_changes`, after the owner
+approved it. Tests: `backend/test/run.sh backend/98-expense-changes.sql`: 63 checks, including those
+after the rollback.
+
+Why: a saved expense could never be corrected; `finance_guard_field` refuses every update and delete
+of field records. The owner asked for edit and cancel requests, reviewed by a supervisor, allowed only
+before the closing is sent. Photos are not changed by a request: a wrong photo means cancelling the
+expense and entering it again.
+
+How the guard lets an approved change through: `pureice_review_expense_change` sets the
+transaction-local setting `pureice.expense_change` to the request's id, updates or deletes the
+expense, then clears it. `finance_guard_field` allows an update or delete of `expenses` only when that
+id is a pending request for that very expense; everything else is refused as before. The rest of the
+function is the live body unchanged. Before applying, the live body matched by md5 (`502dde3f…`),
+and the rollback restores it exactly.
+
+Checked on the live project after applying:
+- the function bodies match the tested ones by md5: `finance_guard_field` `8c66c5fd…`,
+  `pureice_request_expense_change` `4ddbb2da…`, `pureice_review_expense_change` `16146300…`,
+  `pureice_guard_closing_pending_expense_changes` `2603d8de…`, `pureice_expense_change_support`
+  `0dd74fad…`;
+- in a rolled-back transaction, as a real distributor and supervisor on an open campaign: the
+  distributor's edit request is saved; sending the closing is refused while it waits; the
+  distributor cannot review it; a direct update of the expense is refused; the supervisor's approval
+  edits the expense, and an approved cancel removes it. Nothing was kept.
+
+The security advisor shows only the three new `SECURITY DEFINER` functions, which signed-in users are
+meant to call, like the earlier scripts' functions.

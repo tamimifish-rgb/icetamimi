@@ -87,6 +87,8 @@ class Repo(private val context: Context, private val httpClient: okhttp3.OkHttpC
     val lastError = MutableStateFlow<String?>(null)
     val depositSupport = MutableStateFlow(false)
     val changeSupport = MutableStateFlow(false)
+    /** Expense edit / cancel requests (backend/98-expense-changes.sql). */
+    val expenseChangeSupport = MutableStateFlow(false)
     /** The server takes the closing handover (cash, deposit or both). */
     val handoverSupport = MutableStateFlow(false)
     /** The server keeps staff accounts (shortage decisions, salary deductions). */
@@ -162,7 +164,7 @@ class Repo(private val context: Context, private val httpClient: okhttp3.OkHttpC
         loop?.cancel()
         val session = api.currentSession()
         ref.value = null; pending.value = emptyList(); lastError.value = null
-        depositSupport.value = false; changeSupport.value = false; handoverSupport.value = false; ledgerSupport.value = false; truckCareSupport.value = false; assistantSupport.value = false; missingStockSupport.value = false; mapExtrasSupport.value = false; customerProducts.value = emptyMap(); truckCare.value = null; company.value = Company.DEFAULT
+        depositSupport.value = false; changeSupport.value = false; expenseChangeSupport.value = false; handoverSupport.value = false; ledgerSupport.value = false; truckCareSupport.value = false; assistantSupport.value = false; missingStockSupport.value = false; mapExtrasSupport.value = false; customerProducts.value = emptyMap(); truckCare.value = null; company.value = Company.DEFAULT
         if (session == null) {
             me.value = null; loading.value = false
             trackingController?.invoke(this)
@@ -176,6 +178,7 @@ class Repo(private val context: Context, private val httpClient: okhttp3.OkHttpC
             store.cacheObject(next.id, "ref")?.let { cached -> if (version == generation) ref.value = cached }
             depositSupport.value = store.getCache("${next.id}:deposit-support") == "true"
             changeSupport.value = store.getCache("${next.id}:invoice-change-support") == "true"
+            expenseChangeSupport.value = store.getCache("${next.id}:expense-change-support") == "true"
             handoverSupport.value = store.getCache("${next.id}:closing-handover-support") == "true"
             ledgerSupport.value = store.getCache("${next.id}:staff-ledger-support") == "true"
             truckCareSupport.value = store.getCache("${next.id}:truck-care-support") == "true"
@@ -287,6 +290,7 @@ class Repo(private val context: Context, private val httpClient: okhttp3.OkHttpC
         for ((function, key, flow) in listOf(
             Triple("pureice_deposit_support", "deposit-support", depositSupport),
             Triple("pureice_invoice_change_support", "invoice-change-support", changeSupport),
+            Triple("pureice_expense_change_support", "expense-change-support", expenseChangeSupport),
             Triple("pureice_closing_handover_support", "closing-handover-support", handoverSupport),
             Triple("pureice_staff_ledger_support", "staff-ledger-support", ledgerSupport),
             Triple("pureice_truck_care_support", "truck-care-support", truckCareSupport),

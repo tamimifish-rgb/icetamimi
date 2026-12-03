@@ -73,6 +73,7 @@ abstract class ScreenHarness {
         Fixture.assistant = null
         Fixture.sharedCharges = false
         Fixture.debtLimits = false
+        Fixture.expenseChanges = false
         Fixture.writes.clear()
         com.tamimi.naqiice.ui.scannerAsksForCamera = false
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)

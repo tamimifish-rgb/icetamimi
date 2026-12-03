@@ -199,6 +199,7 @@ fun AppShell(me: Me) {
             ) { Icon(Lucide.LogOut, "تسجيل الخروج", Modifier.size(20.dp), tint = Ice.onPrimary) }
         }
         if (me.isManager) InvoiceChangeNotice()
+        if (me.isManager) ExpenseChangeNotice()
         Box(Modifier.weight(1f).fillMaxWidth().imePadding()) {
             // Each screen keeps its own form state while it is on top of the stack.
             androidx.compose.runtime.key(nav.current, nav.stack.size) {
@@ -261,6 +262,8 @@ private fun ScreenContent(screen: Screen, me: Me) {
         is Screen.Invoice -> InvoiceScreen(screen.id)
         Screen.InvoiceChanges -> InvoiceChangesScreen()
         is Screen.InvoiceChange -> InvoiceChangeScreen(screen.id, screen.kind)
+        Screen.ExpenseChanges -> ExpenseChangesScreen()
+        is Screen.ExpenseChange -> Guard(fieldRoles) { ExpenseChangeScreen(screen.id) }
         Screen.Trips -> Guard(me.isManager) { TripsScreen() }
         is Screen.Trip -> Guard(me.isManager) { TripScreen(screen.id) }
         Screen.Closings -> Guard(me.isManager) { ClosingsScreen() }

@@ -325,6 +325,8 @@ sealed interface Screen {
     data class Invoice(val id: String) : Screen
     data object InvoiceChanges : Screen
     data class InvoiceChange(val id: String, val kind: String) : Screen
+    data object ExpenseChanges : Screen
+    data class ExpenseChange(val id: String) : Screen
     data object Pending : Screen
     // Supervisor and administrator screens.
     data object Trips : Screen

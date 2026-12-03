@@ -58,7 +58,7 @@ private fun requireCampaign(user: Me?, snap: Snapshot): Me {
 
 // ---- expenses -------------------------------------------------------------------------
 
-private val EXPENSE_CATEGORIES = listOf("وقود", "وجبات", "إصلاح الشاحنة", "مواقف/رسوم", "أخرى")
+internal val EXPENSE_CATEGORIES = listOf("وقود", "وجبات", "إصلاح الشاحنة", "مواقف/رسوم", "أخرى")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -76,6 +76,20 @@ fun ExpensesScreen() {
     var odometerPhoto by remember { mutableStateOf<String?>(null) }
     val fuel = category == "وقود"
     val day = snap.day
+    val nav = LocalNav.current
+    val changeSupport by repo.expenseChangeSupport.collectAsState()
+    // Expenses of this campaign with a request waiting for the supervisor.
+    var waiting by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(snap.tripId, changeSupport) {
+        val trip = snap.tripId
+        if (!changeSupport || trip == null) return@LaunchedEffect
+        runCatching {
+            waiting = repo.api.select("pureice_expense_changes", "select=expense_id&status=eq.pending&trip_id=eq.$trip", repo.api.token())
+                .mapNotNull { it.str("expense_id") }.toSet()
+        }
+    }
+    val onPhone = snap.pending.filter { it.kind == "expense" }.map { it.id }.toSet()
+    val canRequest = changeSupport && snap.trip?.str("status") == "open" && !snap.closingSent
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         PageTitle("المصروفات")
@@ -119,15 +133,24 @@ fun ExpensesScreen() {
             }
         }
         Text("مصروفات اليوم — ${formatMoney(day.spent)}", style = T.base.bold)
+        if (canRequest && day.expenses.any { it.str("id") !in onPhone }) Text("لتصحيح مصروف أو إلغائه اضغط عليه وأرسل طلباً للمشرف.", style = T.xs.muted)
         if (day.expenses.isEmpty()) Empty("لا توجد مصروفات") else day.expenses.forEach { e ->
-            Row(Modifier.fillMaxWidth().box(Radius.xl).padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            val id = e.str("id")
+            // Only an expense already on the server can be corrected.
+            val open = canRequest && id != null && id !in onPhone
+            Row(
+                Modifier.fillMaxWidth().box(Radius.xl).tap(open) { id?.let { nav.go(Screen.ExpenseChange(it)) } }.padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text(e.str("category") ?: "", style = T.sm.bold)
                     Text("${formatDate(e.str("created_at"))} ${e.str("notes") ?: ""}", style = T.xs.muted)
+                    if (id in waiting) Text("طلب بانتظار المشرف", style = T.xs.color(Ice.onWarning))
                 }
                 Text(formatMoney(e.num("amount")), style = T.sm.bold)
             }
         }
+        if (changeSupport) ArrowText("طلبات تعديل وإلغاء المصروفات", T.sm.color(Ice.primary), Modifier.fillMaxWidth().tap { nav.go(Screen.ExpenseChanges) })
     }
 }
 
@@ -258,6 +281,7 @@ fun ClosingScreen() {
     val snap by repo.snapshot.collectAsState()
     val me by repo.me.collectAsState()
     val changeSupport by repo.changeSupport.collectAsState()
+    val expenseChangeSupport by repo.expenseChangeSupport.collectAsState()
     val handoverSupport by repo.handoverSupport.collectAsState()
     val operation = rememberOperation()
     val toast = rememberToast()
@@ -265,6 +289,7 @@ fun ClosingScreen() {
     var notes by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
     var waitingChanges by remember { mutableStateOf(0) }
+    var waitingExpenseChanges by remember { mutableStateOf(0) }
     var method by remember { mutableStateOf(HandoverMethod.Cash) }
     var transferText by remember { mutableStateOf("") }
     var slip by remember { mutableStateOf<String?>(null) }
@@ -275,6 +300,10 @@ fun ClosingScreen() {
     LaunchedEffect(tripId, changeSupport) {
         if (!changeSupport || tripId == null) return@LaunchedEffect
         runCatching { waitingChanges = repo.api.count("pureice_invoice_changes", "select=id&status=eq.pending&trip_id=eq.$tripId", repo.api.token()) }
+    }
+    LaunchedEffect(tripId, expenseChangeSupport) {
+        if (!expenseChangeSupport || tripId == null) return@LaunchedEffect
+        runCatching { waitingExpenseChanges = repo.api.count("pureice_expense_changes", "select=id&status=eq.pending&trip_id=eq.$tripId", repo.api.token()) }
     }
 
     if (snap.trip == null) { Empty("لا توجد حملة مفتوحة."); return }
@@ -324,6 +353,9 @@ fun ClosingScreen() {
         PageTitle("إغلاق الحملة")
         if (waitingChanges > 0) Banner(Ice.warning.copy(alpha = 0.3f), Modifier.tap { nav.go(Screen.InvoiceChanges) }) {
             Text("لديك $waitingChanges طلب إلغاء أو تعديل فاتورة بانتظار المشرف. لن يُقبل الإغلاق قبل مراجعته.")
+        }
+        if (waitingExpenseChanges > 0) Banner(Ice.warning.copy(alpha = 0.3f), Modifier.tap { nav.go(Screen.ExpenseChanges) }) {
+            Text("لديك $waitingExpenseChanges طلب تعديل أو إلغاء مصروف بانتظار المشرف. لن يُقبل الإغلاق قبل مراجعته.")
         }
         if (flagged) Banner(Ice.destructive.copy(alpha = 0.1f)) {
             Text("أعاد المشرف الإغلاق للمراجعة" + (snap.closing?.str("review_note")?.let { ": $it" } ?: ""))

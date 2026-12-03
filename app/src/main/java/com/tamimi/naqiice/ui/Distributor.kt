@@ -247,11 +247,13 @@ fun MoreScreen() {
     val snap by LocalRepo.current.snapshot.collectAsState()
     val me by LocalRepo.current.me.collectAsState()
     val truckCareOn by LocalRepo.current.truckCareSupport.collectAsState()
+    val expenseChangesOn by LocalRepo.current.expenseChangeSupport.collectAsState()
     val items = listOfNotNull(
         me?.id?.let { Quick(Screen.StaffProfile(it), "حسابي", Lucide.Users) },
         Quick(Screen.Payment(), "تحصيل دين", Lucide.Wallet), Quick(Screen.NewCustomer, "إضافة عميل", Lucide.UserPlus), Quick(Screen.CustomerMap, "خريطة العملاء", Lucide.Map),
         Quick(Screen.FreezerAction(), "حركة ثلاجة", Lucide.Snowflake), Quick(Screen.Expenses, "المصروفات", Lucide.Receipt),
         Quick(Screen.Maintenance, "الصيانة", Lucide.Wrench), if (truckCareOn) Quick(Screen.TruckIssue, "بلاغ عطل في الشاحنة", Lucide.AlertTriangle) else null, Quick(Screen.InvoiceChanges, "طلبات إلغاء وتعديل الفواتير", Lucide.FileX2),
+        if (expenseChangesOn) Quick(Screen.ExpenseChanges, "طلبات تعديل المصروفات", Lucide.Receipt) else null,
         if (snap.boxSupport) Quick(Screen.Boxes, "الصناديق", Lucide.Boxes) else null,
         if (snap.isAssistant) null else Quick(Screen.Closing, "إغلاق اليوم", Lucide.ClipboardCheck),
     )
