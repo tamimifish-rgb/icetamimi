@@ -240,7 +240,7 @@ fun AdminCustomersScreen() {
             CrudField("location_notes", "وصف الموقع", hideInList = true),
             CrudField("active", "نشط", CrudType.BOOL, hideInList = true),
         ),
-        extra = { PriceEditor(it.str("id") ?: ""); CustomerLocationEditor(it) },
+        extra = { PriceEditor(it.str("id") ?: ""); CustomerLocationEditor(it); CustomerStatement(it) },
     )
 }
 

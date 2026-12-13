@@ -418,6 +418,7 @@ fun CustomerDetailScreen(id: String) {
                     }
                 }
                 CustomerLocationLink(customer)
+                CustomerStatement(customer)
             }
         }
         StatGrid(listOf(
