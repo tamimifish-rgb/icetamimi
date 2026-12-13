@@ -59,80 +59,85 @@ fun CustomerStatement(customer: DataRow) {
     key(owner, id) {
         var expanded by remember { mutableStateOf(false) }
         MidButton("كشف حساب", Modifier.fillMaxWidth(), outlined = true) { expanded = !expanded }
-        if (!expanded) return@key
-        val today = adenDay()
-        var from by remember { mutableStateOf(today.take(8) + "01") }
-        var to by remember { mutableStateOf(today) }
-        var template by remember { mutableStateOf<Uri?>(null) }
-        var report by remember(from, to) { mutableStateOf<Statement?>(null) }
-        var busy by remember { mutableStateOf(false) }
-        var status by remember { mutableStateOf("") }
-        val context = LocalContext.current
-        val scope = rememberCoroutineScope()
-        val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-            if (it != null) { template = it; status = "" }
+        if (expanded) StatementForm(owner, id, name)
+    }
+}
+
+@Composable
+private fun StatementForm(owner: String, id: String, name: String) {
+    val repo = LocalRepo.current
+    val today = adenDay()
+    var from by remember { mutableStateOf(today.take(8) + "01") }
+    var to by remember { mutableStateOf(today) }
+    var template by remember { mutableStateOf<Uri?>(null) }
+    var report by remember(from, to) { mutableStateOf<Statement?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        if (it != null) { template = it; status = "" }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { output ->
+        val source = template
+        val result = report
+        if (output != null && source != null && result != null) {
+            val start = from
+            val end = to
+            busy = true
+            status = "جارٍ حفظ الملف…"
+            scope.launch {
+                try {
+                    check(repo.me.value?.id == owner && repo.me.value?.isManager == true)
+                    withContext(Dispatchers.IO) {
+                        writeStatement(context, source, output, name, start, end, result)
+                    }
+                    status = "تم حفظ الكشف"
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    status = "تعذّر قراءة الكليشة أو حفظ الملف. اختر ملف PDF صالحًا."
+                } finally { busy = false }
+            }
         }
-        val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { output ->
-            val source = template
-            val result = report
-            if (output != null && source != null && result != null) {
-                val start = from
-                val end = to
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("يشمل الحركات المرفوعة بتوقيت اليمن. اختر كليشة A4 من جهازك.")
+        if (!busy) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) { Text("من تاريخ"); DateField(from) { from = it; status = "" } }
+                Column(Modifier.weight(1f)) { Text("إلى تاريخ"); DateField(to) { to = it; status = "" } }
+            }
+            if (from > to) Text("تاريخ البداية بعد تاريخ النهاية")
+            MidButton(if (report == null) "عرض الملخص" else "تحديث الملخص", enabled = from <= to && to <= today) {
                 busy = true
-                status = "جارٍ حفظ الملف…"
+                status = "جارٍ تحميل الحركات…"
+                report = null
                 scope.launch {
                     try {
+                        val result = withContext(Dispatchers.IO) { repo.api.statement(id, from, to) }
                         check(repo.me.value?.id == owner && repo.me.value?.isManager == true)
-                        withContext(Dispatchers.IO) {
-                            writeStatement(context, source, output, name, start, end, result)
-                        }
-                        status = "تم حفظ الكشف"
+                        report = result
+                        status = ""
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        status = "تعذّر قراءة الكليشة أو حفظ الملف. اختر ملف PDF صالحًا."
+                        status = "تعذّر تحميل الحركات. تحقق من الاتصال وأعد المحاولة."
                     } finally { busy = false }
                 }
             }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("يشمل الحركات المرفوعة بتوقيت اليمن. اختر كليشة A4 من جهازك.")
-            if (!busy) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) { Text("من تاريخ"); DateField(from) { from = it; status = "" } }
-                    Column(Modifier.weight(1f)) { Text("إلى تاريخ"); DateField(to) { to = it; status = "" } }
+            report?.let {
+                Text("عدد الحركات: ${it.lines.size} · الرصيد الافتتاحي: ${formatNum(it.opening)} ر.ي")
+                Text("رصيد نهاية الفترة: ${formatNum(it.closing)} ر.ي")
+                MidButton(if (template == null) "اختيار الكليشة PDF" else "تغيير الكليشة المحددة", outlined = true) {
+                    pick.launch(arrayOf("application/pdf"))
                 }
-                if (from > to) Text("تاريخ البداية بعد تاريخ النهاية")
-                MidButton(if (report == null) "عرض الملخص" else "تحديث الملخص", enabled = from <= to && to <= today) {
-                    busy = true
-                    status = "جارٍ تحميل الحركات…"
-                    report = null
-                    scope.launch {
-                        try {
-                            val result = withContext(Dispatchers.IO) { repo.api.statement(id, from, to) }
-                            check(repo.me.value?.id == owner && repo.me.value?.isManager == true)
-                            report = result
-                            status = ""
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            status = "تعذّر تحميل الحركات. تحقق من الاتصال وأعد المحاولة."
-                        } finally { busy = false }
-                    }
-                }
-                report?.let {
-                    Text("عدد الحركات: ${it.lines.size} · الرصيد الافتتاحي: ${formatNum(it.opening)} ر.ي")
-                    Text("رصيد نهاية الفترة: ${formatNum(it.closing)} ر.ي")
-                    MidButton(if (template == null) "اختيار الكليشة PDF" else "تغيير الكليشة المحددة", outlined = true) {
-                        pick.launch(arrayOf("application/pdf"))
-                    }
-                    MidButton("حفظ كشف الحساب PDF", enabled = template != null) {
-                        save.launch("PureIce-$from-$to.pdf")
-                    }
+                MidButton("حفظ كشف الحساب PDF", enabled = template != null) {
+                    save.launch("PureIce-$from-$to.pdf")
                 }
             }
-            if (status.isNotBlank()) Text(status)
         }
+        if (status.isNotBlank()) Text(status)
     }
 }
 

@@ -75,6 +75,18 @@ class AdminScreensTest : ScreenHarness() {
         add(1); box("adm-models-add")
     }
 
+    @Test fun managerCanOpenStatement() {
+        show(Screen.Customer("c1"), "admin")
+        compose.onNodeWithText("كشف حساب").performClick()
+        compose.onNodeWithText("عرض الملخص").assertExists()
+        compose.onNodeWithText("حفظ كشف الحساب PDF").assertDoesNotExist()
+    }
+
+    @Test fun distributorCannotExportPartialStatement() {
+        show(Screen.Customer("c1"), "distributor")
+        compose.onNodeWithText("كشف حساب").assertDoesNotExist()
+    }
+
     @Test fun customers() {
         show(Screen.AdminCustomers, "admin")
         compose.waitUntil(30_000) { pump(); compose.onAllNodesWithText("مطعم البحر").fetchSemanticsNodes().isNotEmpty() }
