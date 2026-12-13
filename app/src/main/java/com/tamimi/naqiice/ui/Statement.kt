@@ -150,7 +150,8 @@ private fun writeStatement(context: Context, source: Uri, output: Uri, name: Str
         }
         val pages = report.lines.chunked(18).ifEmpty { listOf(emptyList()) }
         val today = adenDay()
-        PdfDocument().use { pdf ->
+        val pdf = PdfDocument()
+        try {
             var opening = report.opening
             pages.forEachIndexed { i, rows ->
                 val page = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, i + 1).create())
@@ -162,7 +163,7 @@ private fun writeStatement(context: Context, source: Uri, output: Uri, name: Str
                 } finally { pdf.finishPage(page) }
             }
             requireNotNull(resolver.openOutputStream(output, "wt")).use { pdf.writeTo(it) }
-        }
+        } finally { pdf.close() }
     } finally { paper.recycle() }
 }
 
