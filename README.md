@@ -53,7 +53,7 @@ Or open the folder in Android Studio and run the `app` configuration.
 ### Release and updating the installed app
 
 The package is `com.tamimi.naqiice`, the same as the earlier builds, with
-`versionCode 222` (3.10.0). An update installs **over** the existing app only when it is signed
+`versionCode 223` (3.11.0). An update installs **over** the existing app only when it is signed
 with the same key. Since 3.1.1 that is the key created on 2026-11-18 (`pureice-release.jks`,
 alias `pureice`, certificate SHA-256 `0f7235a3…eef6a26e`). Keep the key file and its password
 outside this repository; the owner holds them.
@@ -126,11 +126,17 @@ invoices (`box_move`, `customer_location`) but never hold a closing back.
 The server side is `backend/90-boxes-and-customer-location.sql`; everything above stays hidden
 until `pureice_box_support()` exists on the server. See `backend/README.md`.
 
-### Customer statements (3.10.0)
+### Customer statements (3.11.0)
 
-Managers and supervisors can open **كشف حساب** from a customer card, choose an inclusive
-Yemen date range, and select **عرض الملخص**. Sync field devices first. The opening
-balance includes all earlier synced credit less collections. After checking the totals,
-choose the original Tamimi A4 PDF on the phone and save the statement to a new file.
-The first template page is reused on every sheet. The app does not upload the template.
-Keep letterheads and exported statements outside this public repository.
+Managers and supervisors can open **كشف حساب**, choose an inclusive Yemen date range
+and tap **عرض الملخص**. Sync devices first. The report applies each sale's credit and
+each collection once. It lists one row per item with a balance on the final item.
+The closing balance appears in digits and Arabic words.
+
+Select the Tamimi A4 PDF once per account and device. An optional signature image
+appears in the manager's space. Both stay in private app storage excluded from backup.
+Use **إعدادات الكليشة والتوقيع** to replace either or remove the signature.
+The share sheet and WhatsApp receive a temporary PDF with a read grant.
+Check the recipient in WhatsApp before sending. Some versions require selecting
+the chat manually. Files older than 24 hours are cleared on the next export.
+Keep customer documents, signatures and letterheads outside the public repository.

@@ -15,8 +15,8 @@ android {
         applicationId = "com.tamimi.naqiice"
         minSdk = 24
         targetSdk = 35
-        versionCode = 222
-        versionName = "3.10.0"
+        versionCode = 223
+        versionName = "3.11.0"
     }
 
     buildTypes {

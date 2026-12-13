@@ -1,6 +1,11 @@
 package com.tamimi.naqiice.ui
 
-import android.content.Context
+import android.content.Intent
+import android.content.ClipData
+import android.content.ActivityNotFoundException
+import android.os.ParcelFileDescriptor
+import android.graphics.BitmapFactory
+import java.io.File
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -31,8 +36,8 @@ private suspend fun Api.statement(id: String, from: String, to: String): Stateme
     val bearer = token()
     val end = enc(adenBounds(from, to).second)
     val filter = "customer_id=eq.${enc(id)}&created_at=lt.$end&order=created_at,id"
-    val sales = selectAll("sales", "select=id,created_at,invoice_no,credit_amount,cash_paid&$filter", bearer)
-    val payments = selectAll("payments", "select=id,created_at,amount&$filter", bearer)
+    val sales = selectAll("sales", "select=id,created_at,created_by,credit_amount,cash_paid,sale_items(variant_id,qty)&$filter", bearer)
+    val payments = selectAll("payments", "select=id,created_at,created_by,amount&$filter", bearer)
     val supported = try {
         (rpc("pureice_deposit_support", JsonObject(emptyMap()), bearer) as? JsonPrimitive)?.content == "1"
     } catch (e: ApiError) {
@@ -46,7 +51,11 @@ private suspend fun Api.statement(id: String, from: String, to: String): Stateme
             deposits += selectAll("pureice_deposits", "select=id,kind,amount&id=in.(${batch.joinToString(",")})&order=id", bearer)
         }
     }
-    return customerStatement(sales, payments, deposits, from, to)
+    val people = selectAll("profiles", "select=id,full_name&order=id", bearer)
+        .associate { requireNotNull(it.str("id")) to (it.str("full_name") ?: "—") }
+    val variants = selectAll("product_variants", "select=id,name&order=id", bearer)
+        .associate { requireNotNull(it.str("id")) to (it.str("name") ?: "—") }
+    return customerStatement(sales, payments, deposits, from, to, people, variants)
 }
 
 @Composable
@@ -59,50 +68,99 @@ fun CustomerStatement(customer: DataRow) {
     key(owner, id) {
         var expanded by remember { mutableStateOf(false) }
         MidButton("كشف حساب", Modifier.fillMaxWidth(), outlined = true) { expanded = !expanded }
-        if (expanded) StatementForm(owner, id, name)
+        if (expanded) StatementForm(owner, id, name, customer.str("phone"))
     }
 }
 
 @Composable
-private fun StatementForm(owner: String, id: String, name: String) {
+private fun StatementForm(owner: String, id: String, name: String, phone: String?) {
     val repo = LocalRepo.current
     val today = adenDay()
     var from by remember { mutableStateOf(today.take(8) + "01") }
     var to by remember { mutableStateOf(today) }
-    var template by remember { mutableStateOf<Uri?>(null) }
+
     var report by remember(from, to) { mutableStateOf<Statement?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) { template = it; status = "" }
+    val folder = remember(owner) { File(context.noBackupFilesDir, "statement-$owner") }
+    val template = File(folder, "letterhead.pdf")
+    val signature = File(folder, "signature.png")
+    var ready by remember { mutableStateOf(template.isFile) }
+    var signed by remember { mutableStateOf(signature.isFile) }
+    var settings by remember { mutableStateOf(false) }
+    fun importFile(uri: Uri?, target: File) {
+        if (uri == null) return
+        busy = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    folder.mkdirs()
+                    val temp = File.createTempFile("import", ".tmp", folder)
+                    try {
+                        requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                            temp.outputStream().use { out ->
+                                val buffer = ByteArray(32768)
+                                var size = 0
+                                while (true) {
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    size += n
+                                    require(size <= 20 * 1024 * 1024)
+                                    out.write(buffer, 0, n)
+                                }
+                            }
+                        }
+                        if (target == template) openTemplate(temp) { require(it.width < it.height) }
+                        else readSignature(temp).recycle()
+                        check(temp.renameTo(target))
+                    } finally { temp.delete() }
+                }
+                ready = template.isFile
+                signed = signature.isFile
+                status = if (target == template) "تم اعتماد الكليشة على هذا الجهاز" else "تم اعتماد التوقيع على هذا الجهاز"
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { status = "تعذّر اعتماد الملف. اختر ملفًا صالحًا بحجم لا يتجاوز ٢٠ ميجابايت." }
+            finally { busy = false }
+        }
     }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { output ->
-        val source = template
-        val result = report
-        if (output != null && source != null && result != null) {
-            val start = from
-            val end = to
-            busy = true
-            status = "جارٍ حفظ الملف…"
-            scope.launch {
-                try {
-                    check(repo.me.value?.id == owner && repo.me.value?.isManager == true)
-                    withContext(Dispatchers.IO) {
-                        writeStatement(context, source, output, name, start, end, result)
-                    }
-                    status = "تم حفظ الكشف"
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    status = "تعذّر قراءة الكليشة أو حفظ الملف. اختر ملف PDF صالحًا."
-                } finally { busy = false }
-            }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { importFile(it, template) }
+    val pickSign = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { importFile(it, signature) }
+    fun share(result: Statement, number: String?) {
+        busy = true
+        status = "جارٍ تجهيز الكشف…"
+        scope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    val dir = File(context.cacheDir, "shared/statements").apply { mkdirs() }
+                    dir.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86400000L }?.forEach { it.delete() }
+                    val output = File.createTempFile("PureIce-$to-", ".pdf", dir)
+                    try {
+                        writeStatement(template, signature.takeIf { signed }, output, name, from, to, result)
+                        output
+                    } catch (e: Exception) { output.delete(); throw e }
+                }
+                check(repo.me.value?.id == owner && repo.me.value?.isManager == true)
+                val uri = Photos.uriFor(context, file)
+                val intent = Intent(Intent.ACTION_SEND).setType("application/pdf")
+                    .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                intent.clipData = ClipData.newRawUri(file.name, uri)
+                if (number == null) context.startActivity(Intent.createChooser(intent, "مشاركة كشف الحساب"))
+                else {
+                    intent.putExtra("jid", "$number@s.whatsapp.net")
+                    try { context.startActivity(intent.setPackage("com.whatsapp")) }
+                    catch (_: ActivityNotFoundException) { context.startActivity(intent.setPackage("com.whatsapp.w4b")) }
+                }
+                status = ""
+            } catch (e: CancellationException) { throw e }
+            catch (_: ActivityNotFoundException) { status = "تعذّر فتح واتساب. استخدم زر المشاركة." }
+            catch (_: Exception) { status = "تعذّر تجهيز الكشف. تحقق من الكليشة والتوقيع." }
+            finally { busy = false }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("يشمل الحركات المرفوعة بتوقيت اليمن. اختر كليشة A4 من جهازك.")
+        Text("يشمل الحركات المرفوعة بتوقيت اليمن.")
         if (!busy) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) { Text("من تاريخ"); DateField(from) { from = it; status = "" } }
@@ -129,11 +187,26 @@ private fun StatementForm(owner: String, id: String, name: String) {
             report?.let {
                 Text("عدد الحركات: ${it.lines.size} · الرصيد الافتتاحي: ${formatNum(it.opening)} ر.ي")
                 Text("رصيد نهاية الفترة: ${formatNum(it.closing)} ر.ي")
-                MidButton(if (template == null) "اختيار الكليشة PDF" else "تغيير الكليشة المحددة", outlined = true) {
+                Text(riyalWords(it.closing))
+                if (!ready || settings) MidButton(if (ready) "تغيير الكليشة" else "اعتماد الكليشة PDF مرة واحدة", outlined = true) {
                     pick.launch(arrayOf("application/pdf"))
                 }
-                MidButton("حفظ كشف الحساب PDF", enabled = template != null) {
-                    save.launch("PureIce-$from-$to.pdf")
+                if (!signed || settings) MidButton(if (signed) "تغيير التوقيع" else "اعتماد صورة توقيعي", outlined = true) {
+                    pickSign.launch(arrayOf("image/*"))
+                }
+                if (settings && signed) MidButton("إزالة التوقيع", outlined = true) {
+                    signed = !signature.delete() && signature.exists()
+                    status = if (signed) "تعذّر حذف التوقيع" else "تم حذف التوقيع"
+                }
+                if (ready) {
+                    MidButton(if (settings) "إغلاق الإعدادات" else "إعدادات الكليشة والتوقيع", outlined = true) { settings = !settings }
+                    if (!signed) Text("سيظهر مكان توقيع المدير فارغًا حتى تعتمد صورة توقيعك.")
+                    val number = yemenPhone(phone)
+                    MidButton("مشاركة كشف الحساب") { share(it, null) }
+                    if (number != null) {
+                        Text("تأكد من رقم العميل في واتساب قبل الإرسال")
+                        MidButton("واتساب · +$number") { share(it, number) }
+                    } else Text("أضف رقم هاتف يمني صحيحًا للعميل للإرسال عبر واتساب.")
                 }
             }
         }
@@ -141,39 +214,47 @@ private fun StatementForm(owner: String, id: String, name: String) {
     }
 }
 
-// Render only the first sheet locally. Never send the manager's letterhead to the backend.
-private fun writeStatement(context: Context, source: Uri, output: Uri, name: String, from: String, to: String, report: Statement) {
-    require(source != output)
-    val resolver = context.contentResolver
+private fun openTemplate(file: File, usePage: (PdfRenderer.Page) -> Unit) {
+    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+        PdfRenderer(fd).use { renderer -> renderer.openPage(0).use(usePage) }
+    }
+}
+
+private fun readSignature(file: File): Bitmap {
+    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, opts)
+    require(opts.outWidth > 0 && opts.outHeight > 0)
+    opts.inJustDecodeBounds = false
+    while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 1200) opts.inSampleSize *= 2
+    return requireNotNull(BitmapFactory.decodeFile(file.path, opts))
+}
+
+private fun writeStatement(source: File, signature: File?, output: File, name: String, from: String, to: String, report: Statement) {
     val paper = Bitmap.createBitmap(1785, 2526, Bitmap.Config.ARGB_8888)
+    var sign: Bitmap? = null
+    val pdf = PdfDocument()
     try {
         paper.eraseColor(Color.WHITE)
-        requireNotNull(resolver.openFileDescriptor(source, "r")).use { fd ->
-            PdfRenderer(fd).use { renderer ->
-                renderer.openPage(0).use { it.render(paper, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT) }
-            }
-        }
-        val pages = report.lines.chunked(18).ifEmpty { listOf(emptyList()) }
+        openTemplate(source) { it.render(paper, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT) }
+        sign = signature?.let { readSignature(it) }
+        val pages = report.pages()
         val today = adenDay()
-        val pdf = PdfDocument()
-        try {
-            var opening = report.opening
-            pages.forEachIndexed { i, rows ->
-                val page = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, i + 1).create())
-                try {
-                    val canvas = page.canvas
-                    canvas.drawBitmap(paper, null, Rect(0, 0, 595, 842), null)
-                    canvas.drawStatement(name, today, from, to, opening, rows, i + 1, pages.size)
-                    opening = rows.lastOrNull()?.balance ?: opening
-                } finally { pdf.finishPage(page) }
-            }
-            requireNotNull(resolver.openOutputStream(output, "wt")).use { pdf.writeTo(it) }
-        } finally { pdf.close() }
-    } finally { paper.recycle() }
+        var opening = report.opening
+        pages.forEachIndexed { i, rows ->
+            val page = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, i + 1).create())
+            try {
+                val canvas = page.canvas
+                canvas.drawBitmap(paper, null, Rect(0, 0, 595, 842), null)
+                canvas.drawStatement(name, today, from, to, opening, rows, i + 1, pages.size, sign)
+                opening = rows.lastOrNull { it.last }?.line?.balance ?: opening
+            } finally { pdf.finishPage(page) }
+        }
+        output.outputStream().use { pdf.writeTo(it) }
+    } finally { pdf.close(); paper.recycle(); sign?.recycle() }
 }
 
 private fun Canvas.drawStatement(name: String, today: String, from: String, to: String, opening: Double,
-                                 rows: List<StatementLine>, page: Int, count: Int) {
+                                 rows: List<StatementRow>, page: Int, count: Int, sign: Bitmap?) {
     val blue = Color.rgb(13, 57, 116)
     val ink = Paint(Paint.ANTI_ALIAS_FLAG)
     fun label(value: String, x: Int, y: Int, width: Int, size: Float = 11f, bold: Boolean = false, white: Boolean = false) {
@@ -190,7 +271,7 @@ private fun Canvas.drawStatement(name: String, today: String, from: String, to: 
     label("تاريخ اليوم: $today", 133, 205, 180)
     label("فترة الكشف من $from إلى $to", 395, 226, 314)
     label((if (page == 1) "الرصيد الافتتاحي" else "الرصيد المرحّل") + ": ${formatNum(opening)} ر.ي", 133, 226, 180)
-    val edges = listOf(40, 132, 240, 310, 393, 555)
+    val edges = listOf(34, 116, 194, 236, 328, 390, 463, 561)
     fun tableRow(index: Int, cells: List<String>) {
         val top = 243 + index * 22
         val header = index == 0
@@ -202,15 +283,30 @@ private fun Canvas.drawStatement(name: String, today: String, from: String, to: 
             label(text, (left + right) / 2, top + 11, right - left - 6, 10f, header, header)
         }
     }
-    tableRow(0, listOf("الرصيد (ر.ي)", "طريقة الدفع", "الوقت", "التاريخ", "رقم الفاتورة"))
-    rows.forEachIndexed { i, r -> tableRow(i+1, listOf(formatNum(r.balance), r.method, r.time, r.date, r.invoice)) }
-    if (rows.isEmpty()) label("لا توجد حركات خلال هذه الفترة", 298, 288, 450)
-    val balance = formatNum(rows.lastOrNull()?.balance ?: opening)
-    label((if (page == count) "رصيد نهاية الفترة" else "الرصيد المنقول") + ": $balance ر.ي", 410, 679, 280, 13f, true)
-    label("صفحة $page من $count", 103, 679, 120)
+    tableRow(0, listOf("الرصيد (ر.ي)", "طريقة الدفع", "الكمية", "المنتج", "الوقت", "التاريخ", "اسم الموزع"))
+    rows.forEachIndexed { i, r ->
+        val line = r.line
+        tableRow(i+1, listOf(if (r.last) formatNum(line.balance) else "", line.method,
+            r.item.quantity?.let { formatNum(it) } ?: "—", r.item.name, line.time, line.date, line.distributor))
+    }
+    if (rows.isEmpty()) label("لا توجد حركات خلال هذه الفترة", 298, 276, 450)
+    val balance = rows.lastOrNull { it.last }?.line?.balance ?: opening
+    val top = 265 + maxOf(1, rows.size) * 22
+    ink.color = blue
+    drawRect(34f, top.toFloat(), 116f, top + 25f, ink)
+    label(formatNum(balance), 75, top + 12, 76, 11f, true, true)
+    label(if (page == count) "الإجمالي" else "المنقول", 529, top + 12, 62, 11f, true)
+    label(riyalWords(balance), 306, top + 12, 370, 11f, true)
+    label("صفحة $page من $count", 298, 766, 120, 9f)
     if (page == count) {
-        label("توقيع المدير", 433, 708, 180, 13f, true)
-        label("توقيع المحاسب", 162, 708, 180, 13f, true)
+        label("توقيع المدير", 433, 703, 180, 13f, true)
+        label("توقيع المحاسب", 162, 703, 180, 13f, true)
         for (x in listOf(162, 433)) drawLine(x-74f, 756f, x+74f, 756f, ink)
+        if (sign != null) {
+            val scale = minOf(146f / sign.width, 42f / sign.height)
+            val w = sign.width * scale / 2
+            val h = sign.height * scale / 2
+            drawBitmap(sign, null, android.graphics.RectF(433-w, 734-h, 433+w, 734+h), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
     }
 }
