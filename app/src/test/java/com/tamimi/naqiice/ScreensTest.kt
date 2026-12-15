@@ -58,7 +58,7 @@ class ScreensTest : ScreenHarness() {
         // The history is read online; shoot again once it has arrived.
         compose.waitUntil(30_000) { pump(); compose.onAllNodesWithText("فاتورة T1-20261114-abc").fetchSemanticsNodes().isNotEmpty() }
         shot("customer")
-        compose.onNodeWithText("الدين الحالي").assertExists()
+        compose.onNodeWithText("إجمالي مديونية العميل").assertExists()
 
         open(Screen.Sale("c1"), "sale")
         compose.onNodeWithText("ثلج مجروش ٥ كجم").assertExists()

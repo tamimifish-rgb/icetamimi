@@ -44,4 +44,12 @@ class StatementTest {
         assertEquals(listOf(18, 2), pages.map { it.size })
         assertEquals(1, pages.flatten().count { it.last })
     }
+    @Test fun directoryIncludesOtherDistributorsAndCollections() {
+        val statement = directoryStatement(parseObject("""{"opening":20,"lines":[
+          {"kind":"sale","distributor":"علي","created_at":"2026-12-02T10:00:00Z","items":[{"name":"ثلج","qty":4}],"credit":60,"balance":80},
+          {"kind":"payment","distributor":"محمد","created_at":"2026-12-02T11:00:00Z","cash":10,"balance":70}]}"""))
+        assertEquals(listOf("علي", "محمد"), statement.lines.map { it.distributor })
+        assertEquals(70.0, statement.closing, 0.0)
+        assertEquals("تحصيل", statement.lines.last().items.single().name)
+    }
 }

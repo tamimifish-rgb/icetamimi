@@ -131,6 +131,7 @@ class Fixture(private val base: JsonObject) : Interceptor {
         if (path.startsWith("/rest/v1/rpc/")) {
             val function = path.substringAfterLast('/')
             if (function == "accounting_snapshot") return reply(data.obj("snapshot")!!)
+            if (function == "pureice_customer_statement") return reply(buildJsonObject { put("opening", 500); put("lines", JsonArray(emptyList())) })
             if (function == "has_role" || function == "is_manager") return reply(JsonPrimitive(role != "distributor"))
             data.obj("rpc")?.get(function)?.let { return reply(it) }
             return missing("PGRST202")

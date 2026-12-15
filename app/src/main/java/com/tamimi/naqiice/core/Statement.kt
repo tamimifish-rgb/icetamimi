@@ -4,7 +4,7 @@ import kotlin.math.roundToLong
 
 data class StatementItem(val name: String, val quantity: Double?)
 data class StatementLine(val distributor: String, val items: List<StatementItem>, val date: String, val time: String, val method: String, val balance: Double)
-data class Statement(val opening: Double, val lines: List<StatementLine>) {
+data class Statement(val opening: Double, val lines: List<StatementLine>, val currentOnly: Boolean = false) {
     val closing get() = lines.lastOrNull()?.balance ?: opening
 }
 
@@ -116,4 +116,21 @@ fun Statement.pages(): List<List<StatementRow>> {
         }
     }
     return result
+}
+
+fun directoryStatement(data: Row): Statement {
+    require(data["lines"] is kotlinx.serialization.json.JsonArray)
+    return Statement(requireNotNull(data.numOrNull("opening")), data.rows("lines").map { row ->
+        val ts = row.str("created_at")
+        val items = if (row.str("kind") == "payment") listOf(StatementItem("تحصيل", null))
+            else row.rows("items").map { StatementItem(it.str("name") ?: "—", it.numOrNull("qty")) }
+                .ifEmpty { listOf(StatementItem("—", null)) }
+        val method = buildList {
+            if (row.num("cash") > 0) add("نقدي")
+            if (row.num("deposit") > 0) add("إيداع")
+            if (row.num("credit") > 0) add("آجل")
+        }.joinToString(" + ").ifEmpty { "—" }
+        StatementLine(row.str("distributor") ?: "—", items, adenDayOf(ts), adenTime(ts), method,
+            requireNotNull(row.numOrNull("balance")))
+    })
 }

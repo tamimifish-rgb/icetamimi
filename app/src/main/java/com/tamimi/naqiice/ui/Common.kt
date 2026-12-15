@@ -612,12 +612,16 @@ fun IceCard(
     Box(modifier.fillMaxWidth().box(radius, background, borderColor, shadow = shadow).padding(padding)) { content() }
 }
 
+internal val DebtYellow = Color(0xFFFFEB3B)
+internal val DebtBackground = Color(0xFF10365E)
+
 /** `rounded-2xl border bg-card p-3 shadow-soft` with a `text-xs` caption and a `text-lg` bold value. */
 @Composable
 fun Stat(label: String, value: String, tone: Color = Ice.foreground, modifier: Modifier = Modifier) {
     Column(modifier.box(Radius.xl2, shadow = true).padding(12.dp)) {
         Text(label, style = T.xs.muted)
-        Text(value, style = T.lg.bold.color(tone), modifier = Modifier.padding(top = 4.dp))
+        val amount = Modifier.padding(top = 4.dp)
+        Text(value, style = T.lg.bold.color(tone), modifier = if (tone == DebtYellow) amount.background(DebtBackground).padding(4.dp) else amount)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.tamimi.naqiice.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -350,7 +351,7 @@ fun CustomerPicker(onPick: (String) -> Unit) {
                         Text("${snap.regionName(c.str("region_id"))} · ${c.str("phone") ?: "الهاتف غير متوفر"}", style = T.xs.muted)
                     }
                     if (balance > 0) Column(horizontalAlignment = Alignment.End) {
-                        Text(formatMoney(balance), style = T.sm.bold.color(Ice.destructive))
+                        Text(formatMoney(balance), Modifier.background(DebtBackground).padding(4.dp), style = T.sm.bold.color(DebtYellow))
                         if (balance > debtRules(id).ceiling) Text("! تجاوز السقف", style = T.xs.bold.color(Ice.destructive))
                     }
                 }
@@ -422,7 +423,7 @@ fun CustomerDetailScreen(id: String) {
             }
         }
         StatGrid(listOf(
-            Triple("الدين الحالي", formatMoney(snap.balanceOf(id)), Ice.destructive),
+            Triple("إجمالي مديونية العميل", formatMoney(snap.balanceOf(id)), DebtYellow),
             Triple("حد الائتمان", if (customer.num("credit_limit") > 0) formatMoney(customer.num("credit_limit")) else "بدون", Ice.foreground),
             Triple("مبيعات الشهر", formatMoney(balance?.num("month_sales")), Ice.foreground),
             Triple("إجمالي المبيعات", formatMoney(balance?.num("total_sales")), Ice.foreground),

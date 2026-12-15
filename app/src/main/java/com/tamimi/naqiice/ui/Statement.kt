@@ -18,6 +18,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -32,8 +33,19 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-private suspend fun Api.statement(id: String, from: String, to: String): Statement {
+private suspend fun Api.statement(id: String, from: String, to: String, manager: Boolean): Statement {
     val bearer = token()
+    if (!manager) {
+        val args = JsonObject(mapOf("p_customer" to JsonPrimitive(id), "p_from" to JsonPrimitive(from), "p_to" to JsonPrimitive(to)))
+        try {
+            return directoryStatement(rpc("pureice_customer_statement", args, bearer) as JsonObject)
+        } catch (e: ApiError) {
+            if (e.code !in listOf("PGRST202", "42883")) throw e
+            // Own-only transaction rows cannot reconstruct a customer's full balance.
+            val row = maybeSingle("customer_balances", "select=balance&customer_id=eq.${enc(id)}", bearer)
+            return Statement(requireNotNull(row?.numOrNull("balance")), emptyList(), currentOnly = true)
+        }
+    }
     val end = enc(adenBounds(from, to).second)
     val filter = "customer_id=eq.${enc(id)}&created_at=lt.$end&order=created_at,id"
     val sales = selectAll("sales", "select=id,created_at,created_by,credit_amount,cash_paid,sale_items(variant_id,qty)&$filter", bearer)
@@ -62,18 +74,19 @@ private suspend fun Api.statement(id: String, from: String, to: String): Stateme
 fun CustomerStatement(customer: DataRow) {
     val repo = LocalRepo.current
     val me by repo.me.collectAsState()
-    val owner = me?.takeIf { it.isManager }?.id ?: return
+    val user = me?.takeIf { it.isManager || it.isDistributor } ?: return
+    val owner = user.id
     val id = customer.str("id") ?: return
     val name = customer.str("name").orEmpty()
-    key(owner, id) {
+    key(owner, id, user.isAdmin, user.isManager) {
         var expanded by remember { mutableStateOf(false) }
         MidButton("كشف حساب", Modifier.fillMaxWidth(), outlined = true) { expanded = !expanded }
-        if (expanded) StatementForm(owner, id, name, customer.str("phone"))
+        if (expanded) StatementForm(owner, id, name, customer.str("phone"), user.isAdmin, user.isManager)
     }
 }
 
 @Composable
-private fun StatementForm(owner: String, id: String, name: String, phone: String?) {
+private fun StatementForm(owner: String, id: String, name: String, phone: String?, admin: Boolean, manager: Boolean) {
     val repo = LocalRepo.current
     val today = adenDay()
     var from by remember { mutableStateOf(today.take(8) + "01") }
@@ -91,7 +104,7 @@ private fun StatementForm(owner: String, id: String, name: String, phone: String
     var signed by remember { mutableStateOf(signature.isFile) }
     var settings by remember { mutableStateOf(false) }
     fun importFile(uri: Uri?, target: File) {
-        if (uri == null) return
+        if (uri == null || !admin || repo.me.value?.let { it.id == owner && it.isAdmin } != true) return
         busy = true
         scope.launch {
             try {
@@ -137,11 +150,11 @@ private fun StatementForm(owner: String, id: String, name: String, phone: String
                     dir.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86400000L }?.forEach { it.delete() }
                     val output = File.createTempFile("PureIce-$to-", ".pdf", dir)
                     try {
-                        writeStatement(template, signature.takeIf { signed }, output, name, from, to, result)
+                        writeStatement(template.takeIf { admin && ready }, signature.takeIf { admin && signed }, output, name, from, to, result)
                         output
                     } catch (e: Exception) { output.delete(); throw e }
                 }
-                check(repo.me.value?.id == owner && repo.me.value?.isManager == true)
+                check(repo.me.value?.let { it.id == owner && it.isAdmin == admin && it.isManager == manager && (it.isManager || it.isDistributor) } == true)
                 val uri = Photos.uriFor(context, file)
                 val intent = Intent(Intent.ACTION_SEND).setType("application/pdf")
                     .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -173,8 +186,8 @@ private fun StatementForm(owner: String, id: String, name: String, phone: String
                 report = null
                 scope.launch {
                     try {
-                        val result = withContext(Dispatchers.IO) { repo.api.statement(id, from, to) }
-                        check(repo.me.value?.id == owner && repo.me.value?.isManager == true)
+                        val result = withContext(Dispatchers.IO) { repo.api.statement(id, from, to, manager) }
+                        check(repo.me.value?.let { it.id == owner && it.isAdmin == admin && it.isManager == manager && (it.isManager || it.isDistributor) } == true)
                         report = result
                         status = ""
                     } catch (e: CancellationException) {
@@ -185,29 +198,32 @@ private fun StatementForm(owner: String, id: String, name: String, phone: String
                 }
             }
             report?.let {
-                Text("عدد الحركات: ${it.lines.size} · الرصيد الافتتاحي: ${formatNum(it.opening)} ر.ي")
-                Text("رصيد نهاية الفترة: ${formatNum(it.closing)} ر.ي")
+                if (it.currentOnly) Text("ملخص الرصيد الحالي فقط. تفاصيل الفترة تتطلب تفعيل كشف الحساب على الخادم.")
+                else Text("عدد الحركات: ${it.lines.size} · الرصيد الافتتاحي: ${formatNum(it.opening)} ر.ي")
+                val title = if (it.currentOnly) "إجمالي المديونية الحالية" else "إجمالي المديونية بنهاية الفترة"
+                Text("$title: ${formatNum(it.closing)} ر.ي", style = T.sm.bold.color(DebtYellow),
+                    modifier = Modifier.fillMaxWidth().background(DebtBackground).padding(10.dp))
                 Text(riyalWords(it.closing))
-                if (!ready || settings) MidButton(if (ready) "تغيير الكليشة" else "اعتماد الكليشة PDF مرة واحدة", outlined = true) {
+                if (admin && (!ready || settings)) MidButton(if (ready) "تغيير الكليشة" else "اعتماد الكليشة PDF مرة واحدة", outlined = true) {
                     pick.launch(arrayOf("application/pdf"))
                 }
-                if (!signed || settings) MidButton(if (signed) "تغيير التوقيع" else "اعتماد صورة توقيعي", outlined = true) {
+                if (admin && (!signed || settings)) MidButton(if (signed) "تغيير التوقيع" else "اعتماد صورة توقيعي", outlined = true) {
                     pickSign.launch(arrayOf("image/*"))
                 }
-                if (settings && signed) MidButton("إزالة التوقيع", outlined = true) {
+                if (admin && settings && signed) MidButton("إزالة التوقيع", outlined = true) {
                     signed = !signature.delete() && signature.exists()
                     status = if (signed) "تعذّر حذف التوقيع" else "تم حذف التوقيع"
                 }
-                if (ready) {
+                if (admin && ready) {
                     MidButton(if (settings) "إغلاق الإعدادات" else "إعدادات الكليشة والتوقيع", outlined = true) { settings = !settings }
                     if (!signed) Text("سيظهر مكان توقيع المدير فارغًا حتى تعتمد صورة توقيعك.")
-                    val number = yemenPhone(phone)
-                    MidButton("مشاركة كشف الحساب") { share(it, null) }
-                    if (number != null) {
-                        Text("تأكد من رقم العميل في واتساب قبل الإرسال")
-                        MidButton("واتساب · +$number") { share(it, number) }
-                    } else Text("أضف رقم هاتف يمني صحيحًا للعميل للإرسال عبر واتساب.")
                 }
+                val number = yemenPhone(phone)
+                MidButton(if (it.currentOnly) "مشاركة ملخص الرصيد" else "مشاركة كشف الحساب") { share(it, null) }
+                if (number != null) {
+                    Text("تأكد من رقم العميل في واتساب قبل الإرسال")
+                    MidButton("واتساب · +$number") { share(it, number) }
+                } else Text("أضف رقم هاتف يمني صحيحًا للعميل للإرسال عبر واتساب.")
             }
         }
         if (status.isNotBlank()) Text(status)
@@ -229,13 +245,13 @@ private fun readSignature(file: File): Bitmap {
     return requireNotNull(BitmapFactory.decodeFile(file.path, opts))
 }
 
-private fun writeStatement(source: File, signature: File?, output: File, name: String, from: String, to: String, report: Statement) {
+private fun writeStatement(source: File?, signature: File?, output: File, name: String, from: String, to: String, report: Statement) {
     val paper = Bitmap.createBitmap(1785, 2526, Bitmap.Config.ARGB_8888)
     var sign: Bitmap? = null
     val pdf = PdfDocument()
     try {
         paper.eraseColor(Color.WHITE)
-        openTemplate(source) { it.render(paper, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT) }
+        if (source != null) openTemplate(source) { it.render(paper, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT) }
         sign = signature?.let { readSignature(it) }
         val pages = report.pages()
         val today = adenDay()
@@ -245,7 +261,16 @@ private fun writeStatement(source: File, signature: File?, output: File, name: S
             try {
                 val canvas = page.canvas
                 canvas.drawBitmap(paper, null, Rect(0, 0, 595, 842), null)
-                canvas.drawStatement(name, today, from, to, opening, rows, i + 1, pages.size, sign)
+                if (source == null) {
+                    val heading = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        textAlign = Paint.Align.CENTER
+                        color = Color.rgb(13, 57, 116)
+                        textSize = 23f
+                    }
+                    canvas.drawText("ثلج نقي", 298f, 108f, heading)
+                    canvas.drawLine(34f, 138f, 561f, 138f, heading)
+                }
+                canvas.drawStatement(name, today, from, to, opening, rows, i + 1, pages.size, sign, report.currentOnly)
                 opening = rows.lastOrNull { it.last }?.line?.balance ?: opening
             } finally { pdf.finishPage(page) }
         }
@@ -254,11 +279,11 @@ private fun writeStatement(source: File, signature: File?, output: File, name: S
 }
 
 private fun Canvas.drawStatement(name: String, today: String, from: String, to: String, opening: Double,
-                                 rows: List<StatementRow>, page: Int, count: Int, sign: Bitmap?) {
+                                 rows: List<StatementRow>, page: Int, count: Int, sign: Bitmap?, currentOnly: Boolean) {
     val blue = Color.rgb(13, 57, 116)
     val ink = Paint(Paint.ANTI_ALIAS_FLAG)
-    fun label(value: String, x: Int, y: Int, width: Int, size: Float = 11f, bold: Boolean = false, white: Boolean = false) {
-        ink.color = if (white) Color.WHITE else blue
+    fun label(value: String, x: Int, y: Int, width: Int, size: Float = 11f, bold: Boolean = false, white: Boolean = false, yellow: Boolean = false) {
+        ink.color = if (yellow) Color.YELLOW else if (white) Color.WHITE else blue
         ink.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         ink.textAlign = Paint.Align.CENTER
         ink.textSize = size
@@ -266,9 +291,18 @@ private fun Canvas.drawStatement(name: String, today: String, from: String, to: 
         if (measured > width) ink.textSize = size * width / measured
         drawText(value, x.toFloat(), y - (ink.ascent() + ink.descent()) / 2, ink)
     }
-    label("كشف حساب عميل", 298, 180, 360, 18f, true)
+    label(if (currentOnly) "ملخص رصيد العميل" else "كشف حساب عميل", 298, 180, 360, 18f, true)
     label("اسم العميل: $name", 395, 205, 314, 13f, true)
     label("تاريخ اليوم: $today", 133, 205, 180)
+    if (currentOnly) {
+        ink.color = blue
+        drawRect(34f, 254f, 561f, 310f, ink)
+        ink.color = Color.YELLOW
+        ink.textSize = 16f
+        drawText("إجمالي المديونية الحالية: ${formatNum(opening)} ر.ي", 298f, 288f, ink)
+        label(riyalWords(opening), 298, 340, 510, 13f, true)
+        return
+    }
     label("فترة الكشف من $from إلى $to", 395, 226, 314)
     label((if (page == 1) "الرصيد الافتتاحي" else "الرصيد المرحّل") + ": ${formatNum(opening)} ر.ي", 133, 226, 180)
     val edges = listOf(34, 116, 194, 236, 328, 390, 463, 561)
@@ -294,8 +328,8 @@ private fun Canvas.drawStatement(name: String, today: String, from: String, to: 
     val top = 265 + maxOf(1, rows.size) * 22
     ink.color = blue
     drawRect(34f, top.toFloat(), 116f, top + 25f, ink)
-    label(formatNum(balance), 75, top + 12, 76, 11f, true, true)
-    label(if (page == count) "الإجمالي" else "المنقول", 529, top + 12, 62, 11f, true)
+    label(formatNum(balance), 75, top + 12, 76, 11f, true, yellow = page == count, white = page != count)
+    label(if (page == count) "إجمالي المديونية" else "المنقول", 529, top + 12, 62, 11f, true)
     label(riyalWords(balance), 306, top + 12, 370, 11f, true)
     label("صفحة $page من $count", 298, 766, 120, 9f)
     if (page == count) {
