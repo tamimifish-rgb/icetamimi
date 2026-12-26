@@ -23,6 +23,7 @@ class StatementTest {
         assertEquals(listOf(false,true,true), rows.map { it.last })
         assertEquals(listOf("نقدي + إيداع + آجل", "إيداع"), result.lines.map { it.method })
         assertEquals(listOf(130.0, 55.0), result.lines.map { it.balance })
+        assertEquals(listOf(null, 75.0), result.lines.map { it.collectionAmount })
         assertEquals(55.0, result.closing, 0.0)
     }
 
@@ -47,9 +48,12 @@ class StatementTest {
     @Test fun directoryIncludesOtherDistributorsAndCollections() {
         val statement = directoryStatement(parseObject("""{"opening":20,"lines":[
           {"kind":"sale","distributor":"علي","created_at":"2026-12-02T10:00:00Z","items":[{"name":"ثلج","qty":4}],"credit":60,"balance":80},
-          {"kind":"payment","distributor":"محمد","created_at":"2026-12-02T11:00:00Z","cash":10,"balance":70}]}"""))
-        assertEquals(listOf("علي", "محمد"), statement.lines.map { it.distributor })
-        assertEquals(70.0, statement.closing, 0.0)
+          {"kind":"payment","distributor":"محمد","created_at":"2026-12-02T11:00:00Z","cash":10,"balance":70},
+          {"kind":"payment","created_at":"2026-12-02T12:00:00Z","cash":0,"deposit":25,"balance":45}]}"""))
+        assertEquals(listOf("علي", "محمد", "—"), statement.lines.map { it.distributor })
+        assertEquals(listOf(null, 10.0, 25.0), statement.lines.map { it.collectionAmount })
+        assertEquals("إيداع", statement.lines.last().method)
+        assertEquals(45.0, statement.closing, 0.0)
         assertEquals("تحصيل", statement.lines.last().items.single().name)
     }
 }

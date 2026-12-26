@@ -305,7 +305,7 @@ private fun Canvas.drawStatement(name: String, today: String, from: String, to: 
     }
     label("فترة الكشف من $from إلى $to", 395, 226, 314)
     label((if (page == 1) "الرصيد الافتتاحي" else "الرصيد المرحّل") + ": ${formatNum(opening)} ر.ي", 133, 226, 180)
-    val edges = listOf(34, 116, 194, 236, 328, 390, 463, 561)
+    val edges = listOf(34, 116, 191, 247, 284, 357, 407, 474, 561)
     fun tableRow(index: Int, cells: List<String>) {
         val top = 243 + index * 22
         val header = index == 0
@@ -317,10 +317,11 @@ private fun Canvas.drawStatement(name: String, today: String, from: String, to: 
             label(text, (left + right) / 2, top + 11, right - left - 6, 10f, header, header)
         }
     }
-    tableRow(0, listOf("الرصيد (ر.ي)", "طريقة الدفع", "الكمية", "المنتج", "الوقت", "التاريخ", "اسم الموزع"))
+    tableRow(0, listOf("الرصيد (ر.ي)", "التحصيل (ر.ي)", "طريقة الدفع", "الكمية", "المنتج", "الوقت", "التاريخ", "اسم الموزع"))
     rows.forEachIndexed { i, r ->
         val line = r.line
-        tableRow(i+1, listOf(if (r.last) formatNum(line.balance) else "", line.method,
+        tableRow(i+1, listOf(if (r.last) formatNum(line.balance) else "",
+            if (r.last) line.collectionAmount?.let { formatNum(it) } ?: "—" else "", line.method,
             r.item.quantity?.let { formatNum(it) } ?: "—", r.item.name, line.time, line.date, line.distributor))
     }
     if (rows.isEmpty()) label("لا توجد حركات خلال هذه الفترة", 298, 276, 450)

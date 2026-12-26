@@ -3,7 +3,7 @@ package com.tamimi.naqiice.core
 import kotlin.math.roundToLong
 
 data class StatementItem(val name: String, val quantity: Double?)
-data class StatementLine(val distributor: String, val items: List<StatementItem>, val date: String, val time: String, val method: String, val balance: Double)
+data class StatementLine(val distributor: String, val items: List<StatementItem>, val date: String, val time: String, val method: String, val balance: Double, val collectionAmount: Double? = null)
 data class Statement(val opening: Double, val lines: List<StatementLine>, val currentOnly: Boolean = false) {
     val closing get() = lines.lastOrNull()?.balance ?: opening
 }
@@ -38,7 +38,8 @@ fun customerStatement(sales: List<Row>, payments: List<Row>, deposits: List<Row>
         val items = if (sale) row.rows("sale_items").map {
             StatementItem(variants[it.str("variant_id")] ?: "صنف غير معروف", it.numOrNull("qty"))
         }.ifEmpty { listOf(StatementItem("—", null)) } else listOf(StatementItem("تحصيل", null))
-        lines += StatementLine(people[row.str("created_by")] ?: "—", items, day, adenTime(ts), method, balance / 100.0)
+        lines += StatementLine(people[row.str("created_by")] ?: "—", items, day, adenTime(ts), method, balance / 100.0,
+            collectionAmount = if (sale) null else paid)
     }
     return Statement(opening / 100.0, lines)
 }
@@ -122,7 +123,8 @@ fun directoryStatement(data: Row): Statement {
     require(data["lines"] is kotlinx.serialization.json.JsonArray)
     return Statement(requireNotNull(data.numOrNull("opening")), data.rows("lines").map { row ->
         val ts = row.str("created_at")
-        val items = if (row.str("kind") == "payment") listOf(StatementItem("تحصيل", null))
+        val payment = row.str("kind") == "payment"
+        val items = if (payment) listOf(StatementItem("تحصيل", null))
             else row.rows("items").map { StatementItem(it.str("name") ?: "—", it.numOrNull("qty")) }
                 .ifEmpty { listOf(StatementItem("—", null)) }
         val method = buildList {
@@ -131,6 +133,7 @@ fun directoryStatement(data: Row): Statement {
             if (row.num("credit") > 0) add("آجل")
         }.joinToString(" + ").ifEmpty { "—" }
         StatementLine(row.str("distributor") ?: "—", items, adenDayOf(ts), adenTime(ts), method,
-            requireNotNull(row.numOrNull("balance")))
+            requireNotNull(row.numOrNull("balance")),
+            collectionAmount = if (payment) row.num("cash") + row.num("deposit") else null)
     })
 }
