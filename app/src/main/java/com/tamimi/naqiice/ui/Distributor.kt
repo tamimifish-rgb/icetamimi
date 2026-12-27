@@ -38,6 +38,7 @@ import com.tamimi.naqiice.core.formatDate
 import com.tamimi.naqiice.core.formatMoney
 import com.tamimi.naqiice.core.formatNum
 import com.tamimi.naqiice.core.jstr
+import com.tamimi.naqiice.core.meterReading
 import com.tamimi.naqiice.core.num
 import com.tamimi.naqiice.core.obj
 import com.tamimi.naqiice.core.rows
@@ -76,6 +77,7 @@ fun TodayScreen() {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         PageTitle(truck?.str("name")?.let { "$it — الحملة" } ?: "الحملة", spacing = 20.dp)
         TruckServiceBanner()
+        if (trip != null && snap.canCloseOrApprove) trip.str("truck_id")?.let { PeriodicCare(it, manager = false, compact = true) }
         TrackingStatus(snap)
         if (trip != null && snap.isAssistant) Banner(Ice.secondary) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -96,15 +98,22 @@ fun TodayScreen() {
                     Text(if (trip.str("loading_approved_at") != null) "تحميل إضافي بانتظار اعتمادك" else "التحميل بانتظار اعتمادك", style = T.base.bold)
                     toApprove.forEach { LineItem(snap.variant(it.str("variant_id"))?.str("name") ?: "", formatNum(it.num("qty")), style = T.sm, vertical = 0.dp) }
                     Text("تأكد من مطابقة الكميات في الشاحنة. بعد الاعتماد لا يمكن للمشرف تعديلها.", style = T.xs.muted)
+                    val initial = trip.str("loading_approved_at") == null
+                    var reading by remember(snap.tripId) { mutableStateOf("") }
+                    if (initial) Field(reading, { reading = it }, "قراءة العداد قبل الانطلاق (كم)", numeric = true)
+                    val meter = if (initial) meterReading(reading) else null
                     Btn("اعتماد التحميل", {
                         operation.run {
                             val tripId = snap.tripId ?: throw Notice("لا توجد حملة للاعتماد")
                             if (location.required && location.check() == null) throw Notice("الموقع مطلوب قبل اعتماد التحميل")
-                            repo.api.rpc("approve_trip_loads", buildJsonObject { put("_trip", tripId) }, repo.api.token())
+                            repo.api.rpc("pureice_start_load", buildJsonObject {
+                                put("p_trip", tripId)
+                                put("p_km", meter)
+                            }, repo.api.token())
                             toast("تم اعتماد التحميل")
                             repo.syncNow()
                         }
-                    }, Modifier.fillMaxWidth(), enabled = !operation.busy && !location.blocked && online, height = 48.dp)
+                    }, Modifier.fillMaxWidth(), enabled = !operation.busy && !location.blocked && online && (!initial || meter != null), height = 48.dp)
                 }
             }
         }

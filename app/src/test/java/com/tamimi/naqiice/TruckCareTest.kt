@@ -1,11 +1,24 @@
 package com.tamimi.naqiice
 
 import com.tamimi.naqiice.core.ServiceState
+import com.tamimi.naqiice.core.meterReading
 import com.tamimi.naqiice.core.serviceState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TruckCareTest {
+    @Test fun washReminderCrossesMonthBoundary() {
+        fun wash(day: String) = serviceState(null, 5, null, "2026-12-29", null, day)
+        assertEquals(ServiceState.Ok, wash("2027-01-01"))
+        assertEquals(ServiceState.Soon, wash("2027-01-02"))
+        assertEquals(ServiceState.Due, wash("2027-01-03"))
+    }
+
+    @Test fun requiresValidStartingReading() {
+        assertEquals(12345.5, meterReading("١٢٣٤٥٫٥")!!, 0.0)
+        for (invalid in listOf("", " ", "-1", "NaN", "1e4", "100000000")) assertEquals(null, meterReading(invalid))
+    }
+
     private fun km(driven: Double?, interval: Int? = 5000) =
         serviceState(interval, null, 118000.0, "2026-10-01", driven?.let { 118000.0 + it }, "2026-10-02")
 

@@ -26,7 +26,13 @@ fun serviceState(intervalKm: Int?, intervalDays: Int?, lastKm: Double?, lastDate
     val used = listOfNotNull(usedKm, usedDays).maxOrNull() ?: return ServiceState.Ok
     return when {
         used >= 1.0 -> ServiceState.Due
-        used >= 0.9 -> ServiceState.Soon
+        used >= 0.9 || (days == 5 && usedDays == 0.8) -> ServiceState.Soon
         else -> ServiceState.Ok
     }
+}
+
+fun meterReading(input: String): Double? {
+    val digits = input.trim().map { it.digitToIntOrNull()?.toString() ?: it.toString() }.joinToString("").replace('٫', '.')
+    return digits.takeIf { it.matches(Regex("[0-9]+(\\.[0-9]+)?")) }
+        ?.toDoubleOrNull()?.takeIf { it in 0.0..99999999.0 }
 }

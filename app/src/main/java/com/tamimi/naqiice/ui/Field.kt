@@ -171,6 +171,8 @@ fun MaintenanceScreen() {
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         PageTitle("صيانة الشاحنة")
+        if (!snap.isAssistant) snap.trip?.str("truck_id")?.let { PeriodicCare(it, manager = false) }
+        Text("صيانة أخرى للحملة", style = T.base.bold)
         Field(title, { title = it }, "وصف العمل (مثال: تغيير زيت)")
         Column {
             Text("تاريخ الصيانة", style = T.sm.muted)
