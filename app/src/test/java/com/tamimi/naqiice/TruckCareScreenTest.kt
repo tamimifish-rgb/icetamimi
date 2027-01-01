@@ -17,6 +17,16 @@ class TruckCareScreenTest : ScreenHarness() {
     private fun waitFor(text: String) =
         compose.waitUntil(30_000) { pump(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
+    @Test fun distributorOpensPeriodicWash() {
+        show(Screen.Maintenance)
+        waitFor("الصيانة الدورية والغسيل")
+        compose.onNodeWithText("الصيانة الدورية والغسيل").performScrollTo().performClick()
+        waitFor("غسيل السيارة")
+        compose.onNodeWithText("كل 5 أيام").assertExists()
+        compose.onNodeWithText("تسجيل أعمال الصيانة").assertExists()
+        assertTrue(compose.onAllNodesWithText("تعديل الفترة").fetchSemanticsNodes().isEmpty())
+    }
+
     @Test fun todayShowsServiceDueBanner() {
         // Truck t1: serviced at 118,000 km on 2026-10-01, plan every 5,000 km; now at 125,000 km.
         show(Screen.Today)

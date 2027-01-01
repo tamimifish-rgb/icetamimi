@@ -236,3 +236,14 @@ Checked on the live project after applying:
 
 The security advisor shows only the three new `SECURITY DEFINER` functions, which signed-in users are
 meant to call, like the earlier scripts' functions.
+
+### 99 · Customer statements
+
+Run [99-customer-statement.sql](99-customer-statement.sql) in the Tamimi Ice SQL
+editor after installing the shared directory and deposit features. This adds a
+read-only function for active staff to see statement entries from all distributors
+for a single customer in their existing directory. It returns amounts, items,
+staff display names and timestamps. It does not expose deposit images, signatures,
+credentials, or customer contact details. Existing table policies are unchanged.
+To disable the function, run
+`DROP FUNCTION public.pureice_customer_statement(uuid,date,date);`.

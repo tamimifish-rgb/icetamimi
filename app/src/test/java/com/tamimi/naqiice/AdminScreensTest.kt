@@ -75,6 +75,28 @@ class AdminScreensTest : ScreenHarness() {
         add(1); box("adm-models-add")
     }
 
+    private fun statementAccess(role: String) {
+        show(Screen.Customer("c1"), role)
+        compose.onNodeWithText("كشف حساب").performClick()
+        compose.onNodeWithText("عرض الملخص").performClick()
+        compose.waitUntil(30_000) { pump(); compose.onAllNodesWithText("مشاركة كشف الحساب").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("واتساب · +967771234567").assertExists()
+        val template = compose.onNodeWithText("اعتماد الكليشة PDF مرة واحدة")
+        val signature = compose.onNodeWithText("اعتماد صورة توقيعي")
+        if (role == "admin") {
+            template.assertExists()
+            signature.assertExists()
+        } else {
+            template.assertDoesNotExist()
+            signature.assertDoesNotExist()
+            compose.onNodeWithText("إعدادات الكليشة والتوقيع").assertDoesNotExist()
+        }
+    }
+
+    @Test fun adminCanShareAndConfigure() = statementAccess("admin")
+    @Test fun supervisorCanOnlyShare() = statementAccess("supervisor")
+    @Test fun distributorCanOnlyShare() = statementAccess("distributor")
+
     @Test fun customers() {
         show(Screen.AdminCustomers, "admin")
         compose.waitUntil(30_000) { pump(); compose.onAllNodesWithText("مطعم البحر").fetchSemanticsNodes().isNotEmpty() }

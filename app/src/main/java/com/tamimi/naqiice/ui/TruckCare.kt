@@ -106,16 +106,17 @@ fun TruckCareScreen() {
                             ServiceState.Ok -> Ice.success.copy(alpha = 0.15f) to Ice.success
                             ServiceState.NoPlan -> Ice.muted to Ice.mutedText
                         }
-                        Chip(STATE_LABEL[row.state] ?: "", bg, fg)
+                        if (row.state != ServiceState.NoPlan) Chip("عام · " + STATE_LABEL[row.state], bg, fg)
                     }
                     Text("العداد: " + (row.km?.let { "${formatNum(it)} كم" } ?: "لا توجد قراءة"), style = T.sm)
-                    nextDue(row.plan)?.let { Text("الصيانة القادمة: $it", style = T.sm) }
+                    PeriodicCare(truckId, manager = true)
+                    nextDue(row.plan)?.let { Text("الصيانة العامة القادمة: $it", style = T.sm) }
                     row.plan?.let { plan ->
                         val every = listOfNotNull(plan.numOrNull("interval_km")?.let { "${formatNum(it)} كم" }, plan.numOrNull("interval_days")?.let { "${it.toInt()} يوم" })
                         if (every.isNotEmpty()) Text("الخطة: كل " + every.joinToString(" أو "), style = T.xs.muted)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmallBtn("تعديل خطة الصيانة", {
+                        SmallBtn("الخطة العامة", {
                             f1 = row.plan?.numOrNull("interval_km")?.toInt()?.toString() ?: ""; f2 = row.plan?.numOrNull("interval_days")?.toInt()?.toString() ?: ""
                             planFor = row.truck
                         }, Modifier.weight(1f), Variant.Outline, enabled = !operation.busy)

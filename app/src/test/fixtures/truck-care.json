@@ -29,6 +29,7 @@
  "rpc": {
   "pureice_truck_care_support": 1,
   "pureice_truck_km": 125000,
+  "pureice_periodic": {"km":125000,"settings":{"fuel":"diesel"},"work":[]},
   "pureice_report_truck_issue": {},
   "pureice_set_service_plan": {},
   "pureice_record_service": {},
